@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="DotNetCore.CAP" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Riok.Mapperly" />
     <PackageReference Include="ZiggyCreatures.FusionCache" />
   </ItemGroup>

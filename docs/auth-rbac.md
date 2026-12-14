@@ -1,6 +1,6 @@
 # 认证鉴权与 RBAC 说明
 
-本文档基于当前代码实现整理项目中的用户认证、接口鉴权与 RBAC 落地方式，并说明如何把同一套权限模型扩展到 `Orders`、`Inventory`、`Payments`、`Modules` 等模块。
+本文档基于当前代码实现整理项目中的用户认证、接口鉴权与 RBAC 落地方式，并说明如何把同一套权限模型扩展到新增模块。
 
 ## 1. 当前实现概览
 
@@ -8,9 +8,12 @@
 
 - `src/DotNetModulith.Api/Program.cs`
 - `src/DotNetModulith.Modules.Users/UsersServiceCollectionExtensions.cs`
-- `src/DotNetModulith.Modules.Users/Application/UsersModuleAuth.cs`
 - `src/DotNetModulith.Modules.Users/Application/UserIdentityService.cs`
-- `src/DotNetModulith.Modules.Users/Domain/UserManagement.cs`
+- `src/DotNetModulith.Modules.Users/Application/Auth/JwtBearerEventsFactory.cs`
+- `src/DotNetModulith.Modules.Users/Application/Auth/JwtSessionValidator.cs`
+- `src/DotNetModulith.Modules.Users/Application/Auth/PermissionAuthorizationHandler.cs`
+- `src/DotNetModulith.Modules.Users/Domain/UserPermissions.cs`
+- `src/DotNetModulith.Abstractions/Authorization/PermissionCodes.cs`
 - `src/DotNetModulith.Modules.Users/Infrastructure/UsersDbContext.cs`
 
 当前状态可以概括为：
@@ -19,8 +22,8 @@
 - 已实现 `User -> Role -> Permission` 的 RBAC 数据模型
 - 已实现 `会话级失效` 与 `TokenVersion` 双重令牌失效控制
 - 已实现按 `Permission` 动态注册授权策略
-- 已在 `Users`、`Orders`、`Inventory`、`Modules` 控制器上启用权限校验
-- `Payments`、`Notifications`、`JobHost` 当前还没有对外受保护 API，因此暂未纳入 RBAC 控制面
+- 除 `AuthController` / `CaptchaController` / `HealthController` 外，所有对外控制器均已启用权限校验
+- 认证失败与越权统一返回 `HTTP 200` + `ApiCodes.Common.Unauthorized` / `ApiCodes.Common.Forbidden`
 
 ## 2. 认证流程是怎么实现的
 
@@ -44,7 +47,7 @@ API 启动时在 `Program.cs` 中注册认证鉴权：
 
 JWT 配置定义在：
 
-- `src/DotNetModulith.Modules.Users/Application/UsersModuleAuth.cs`
+- `src/DotNetModulith.Modules.Users/Application/Auth/JwtOptions.cs`
 
 配置节点在：
 
@@ -192,25 +195,37 @@ JWT 配置定义在：
 
 - `src/DotNetModulith.Modules.Users/Infrastructure/UsersDbContext.cs`
 
-当前权限目录定义在 `UserPermissions`：
+权限编码的唯一来源是 `DotNetModulith.Abstractions/Authorization/PermissionCodes.cs`，
+`UserPermissions` 与各模块的 `*Permissions` 静态类只是对它的引用或等价常量。
 
-- `users.view`
-- `users.manage`
-- `roles.view`
-- `roles.manage`
-- `orders.view`
-- `orders.manage`
-- `inventory.view`
-- `inventory.manage`
-- `modules.view`
+当前权限分组：
 
-系统启动时会自动种子一个系统角色和管理员账号：
+| 分组 | 权限码 |
+|------|--------|
+| 用户管理 | `users.view` `users.create` `users.edit` `users.delete` `users.assign-roles` |
+| 角色管理 | `roles.view` `roles.create` `roles.edit` `roles.delete` |
+| 图书管理 | `books.view` `books.create` `books.edit` `books.delete` `books.import` `books.barcode` |
+| 分类管理 | `categories.view` `categories.create` `categories.edit` `categories.delete` |
+| 读者管理 | `members.view` `members.create` `members.edit` `members.delete` `members.groups.*` |
+| 借阅管理 | `borrowing.view` `borrowing.borrow` `borrowing.return` `borrowing.renew` `borrowing.mark-lost` `borrowing.rules.*` |
+| 预约管理 | `reservation.view` `reservation.create` `reservation.cancel` `reservation.fulfill` |
+| 罚款管理 | `fines.view` `fines.create` `fines.pay` `fines.waive` `fines.rules.*` |
+| 报表统计 | `reports.view` `reports.export` |
+| 文件存储 | `storage.view` `storage.upload` `storage.delete` |
+| 通知管理 | `notifications.view` `notifications.create` `notifications.send` `notifications.delete` |
+| 其他 | `audit.view` `modules.view` |
 
-- 角色：`Admin`
-- 用户名：`admin`
-- 初始密码：`Admin@123456`
+`GET /api/roles/permissions` 返回完整权限目录（`UserPermissions.Definitions`），
+包含权限码、显示名、分组与说明。
 
-种子逻辑会把 `Admin` 角色赋予 `UserPermissions.All` 中的全部权限。
+系统启动时会自动种子两个角色与两个账号：
+
+| 角色 | 用户名 | 初始密码 | 权限 |
+|------|--------|---------|------|
+| `Admin` | `admin` | `Admin@123456` | `UserPermissions.All`（全部权限） |
+| `Librarian` | `librarian` | `Library@123456` | 图书/读者/借阅/预约/罚款/报表/通知/存储等业务权限 |
+
+种子逻辑见 `src/DotNetModulith.Modules.Users/Application/Auth/UsersModuleSeeder.cs`。
 
 ## 7. 授权策略是怎么和权限点绑定的
 
@@ -238,193 +253,77 @@ JWT 配置定义在：
 
 ## 8. 当前哪些接口已经接入 RBAC
 
-### 8.1 AuthController
+### 8.1 仅要求登录的接口
 
-`AuthController` 采用两类保护方式：
+| 控制器 | 接口 | 保护方式 |
+|--------|------|---------|
+| `AuthController` | `POST /api/auth/login` | `[AllowAnonymous]` |
+| `CaptchaController` | `GET /api/auth/captcha` | `[AllowAnonymous]` |
+| `AuthController` | `POST /api/auth/logout` | `[Authorize]` |
+| `AuthController` | `GET /api/auth/me` | `[Authorize]` |
+| `AuthController` | `GET /api/auth/avatar-access-url` | `[Authorize]` |
+| `AuthController` | `POST /api/auth/change-password` | `[Authorize]` |
+| `AuthController` | `PUT /api/auth/avatar` | `[Authorize]` |
+| `HealthController` | `/health` `/alive` `/startup` `/ready` | 匿名，保留真实 HTTP 状态码 |
 
-- `POST /api/auth/login` 使用 `[AllowAnonymous]`
-- `POST /api/auth/logout` 使用 `[Authorize]`
-- `GET /api/auth/me` 使用 `[Authorize]`
-- `POST /api/auth/change-password` 使用 `[Authorize]`
+### 8.2 按权限策略保护的接口
 
-这类接口只要求“已登录”，不要求具体业务权限。
+| 控制器 | 路由前缀 | 使用权限 |
+|--------|---------|---------|
+| `UsersController` | `/api/users` | `users.view` `users.create` `users.edit` `users.assign-roles` |
+| `RolesController` | `/api/roles` | `roles.view` `roles.create` `roles.edit` |
+| `BooksController` | `/api/books` | `books.view` `books.create` `books.edit` `books.delete` |
+| `CategoriesController` | `/api/categories` | `categories.view` `categories.create` `categories.edit` `categories.delete` |
+| `MembersController` | `/api/members` | `members.view` `members.create` `members.edit` `members.delete` |
+| `BorrowingsController` | `/api/borrowings` | `borrowing.view` `borrowing.borrow` `borrowing.return` `borrowing.renew` `borrowing.mark-lost` |
+| `ReservationsController` | `/api/reservations` | `reservation.view` `reservation.create` `reservation.cancel` `reservation.fulfill` |
+| `FinesController` | `/api/fines` | `fines.view` `fines.create` `fines.pay` `fines.waive` |
+| `NotificationsController` | `/api/notifications` | `notifications.view` `notifications.create` |
+| `ReportsController` | `/api/reports` | `reports.view` |
+| `StorageController` | `/api/storage` | `storage.view` `storage.upload` |
+| `ModulesController` | `/api/modules` | `modules.view` |
 
-### 8.2 UsersController
+各模块控制器通过本模块的 `*Permissions` 静态类声明策略，
+这些常量值与 `PermissionCodes` 保持一致。
 
-`UsersController` 已完整接入权限策略：
+## 9. 新增模块如何接入 RBAC
 
-- 查询用户列表: `users.view`
-- 查询用户详情: `users.view`
-- 创建用户: `users.manage`
-- 编辑用户: `users.manage`
-- 分配角色: `users.manage`
-- 设置用户状态: `users.manage`
-- 强制登出: `users.manage`
-- 重置密码: `users.manage`
+1. 在 `PermissionCodes` 中新增权限码常量
+2. 在 `UserPermissions.Definitions` 中补充权限目录项（编码、显示名、分组、说明）
+3. 在模块内新增 `XxxPermissions` 静态类引用这些编码
+4. 在控制器上使用 `[Authorize(Policy = XxxPermissions.XxxView)]`
+5. 如需限制种子角色，在 `UsersModuleSeeder` 的角色权限清单中补充
 
-### 8.3 RolesController
+`AddUsersAuthentication()` 会遍历 `UserPermissions.All` 为每个权限码注册同名策略，
+因此新增权限码无需手工注册策略。
 
-`RolesController` 也已完整接入权限策略：
-
-- 查询角色列表: `roles.view`
-- 查询权限目录: `roles.view`
-- 创建角色: `roles.manage`
-- 更新角色权限: `roles.manage`
-
-### 8.4 OrdersController
-
-`OrdersController` 已接入权限策略：
-
-- 创建订单: `orders.manage`
-- 确认订单: `orders.manage`
-- 查询订单详情: `orders.view`
-- 手动清理订单缓存: `orders.manage`
-
-### 8.5 InventoryController
-
-`InventoryController` 已接入权限策略：
-
-- 查询库存: `inventory.view`
-- 创建库存: `inventory.manage`
-- 补充库存: `inventory.manage`
-
-### 8.6 ModulesController
-
-`ModulesController` 已接入权限策略：
-
-- 查询模块列表: `modules.view`
-- 查询依赖图: `modules.view`
-- 执行边界校验: `modules.view`
-
-## 9. 当前哪些模块还没有接入 RBAC
-
-当前对外控制器里，`Users`、`Orders`、`Inventory`、`Modules` 都已经接入了 RBAC。
-
-目前仍未纳入 RBAC 讨论范围的模块主要是：
-
-- `Payments`
-- `Notifications`
-- `JobHost`
-
-原因不是“漏做了鉴权”，而是这些模块当前没有面向外部的业务 Controller，主要通过领域事件、集成事件或后台作业运行。
-
-## 10. 如何把 RBAC 应用到各个模块
+## 10. 如何把 RBAC 应用到新增模块
 
 推荐沿用当前项目已经实现的模式，不要为每个模块再造一套授权体系。
+具体步骤见第 9 节：新增权限码 → 补充权限目录 → 模块内 `*Permissions` 引用 → 控制器声明策略。
 
-### 10.1 第一步：先定义模块权限点
+按模块职责拆分权限时，建议至少区分「查看」与「写操作」，
+写操作可按动作继续细分（例如 `borrowing.borrow` / `borrowing.return` / `borrowing.renew`）。
 
-当前项目已经采用统一权限目录，后续新增模块时建议继续沿用，例如：
+通过角色聚合模块权限时，可复用现有的角色管理接口：
 
-```csharp
-public static class UserPermissions
-{
-    public const string OrdersView = "orders.view";
-    public const string OrdersManage = "orders.manage";
-    public const string InventoryView = "inventory.view";
-    public const string InventoryManage = "inventory.manage";
-    public const string ModulesView = "modules.view";
-}
-```
+- `GET /api/roles`：角色列表
+- `POST /api/roles`：创建角色
+- `PUT /api/roles/{roleId}`：编辑角色
+- `PUT /api/roles/{roleId}/permissions`：更新角色权限
+- `PUT /api/users/{userId}/roles`：为用户分配角色
 
-把这些权限加入 `Definitions` 和 `All` 后，系统启动时就会自动为新权限注册策略。
-
-### 10.2 第二步：按模块职责拆分只读和写入权限
-
-建议最少按“查看”和“管理”拆成两档：
-
-- `orders.view`: 查询订单详情、查询订单列表
-- `orders.manage`: 创建订单、确认订单、清缓存
-- `inventory.view`: 查询库存
-- `inventory.manage`: 创建库存、补充库存
-- `modules.view`: 查看模块列表、依赖图、边界校验结果
-
-这样做的好处：
-
-- 读写边界清晰
-- 更容易给运营、客服、仓储、管理员分配不同角色
-- 不会把所有接口都粗暴归到一个超大权限里
-
-### 10.3 第三步：在控制器上声明策略
-
-例如订单模块可以这样接入：
-
-```csharp
-[Authorize(Policy = UserPermissions.OrdersManage)]
-[HttpPost]
-public async Task<ApiResponse<CreateOrderResponse>> CreateOrder(...)
-```
-
-```csharp
-[Authorize(Policy = UserPermissions.OrdersView)]
-[HttpGet("{orderId:guid}")]
-public async Task<ApiResponse<OrderDetail>> GetOrder(...)
-```
-
-库存模块同理：
-
-```csharp
-[Authorize(Policy = UserPermissions.InventoryView)]
-[HttpGet("stocks/{productId}")]
-public async Task<ApiResponse<StockDetail>> GetStock(...)
-```
-
-```csharp
-[Authorize(Policy = UserPermissions.InventoryManage)]
-[HttpPost("stocks/{productId}/replenish")]
-public async Task<ApiResponse<object?>> ReplenishStock(...)
-```
-
-### 10.4 第四步：通过角色聚合模块权限
-
-有了模块权限点后，再定义角色组合。例如：
-
-- `Admin`: 全部权限
-- `UserAdmin`: `users.*` + `roles.*`
-- `OrderOperator`: `orders.view` + `orders.manage`
-- `InventoryOperator`: `inventory.view` + `inventory.manage`
-- `Auditor`: 仅各模块 `*.view`
-
-当前项目的角色管理接口已经支持：
-
-- 创建角色
-- 更新角色权限
-- 把角色分配给用户
-
-因此扩展模块权限后，现有角色管理能力可以直接复用，无需重写鉴权基础设施。
-
-### 10.5 第五步：为新模块补充集成测试
+## 11. 为新模块补充集成测试
 
 建议新增测试覆盖以下场景：
 
-- 未登录访问模块接口返回 `Unauthorized`
-- 已登录但缺少权限返回 `Forbidden`
+- 未登录访问模块接口返回 `ApiCodes.Common.Unauthorized`
+- 已登录但缺少权限返回 `ApiCodes.Common.Forbidden`
 - 拥有权限时访问成功
 - 修改角色权限后重新请求生效
 - 强制登出、禁用用户、重置密码后旧 Token 失效
 
-## 11. 推荐的模块权限划分
-
-下面给出一份适合当前项目结构的建议清单。
-
-| 模块 | 建议权限 | 适用接口 |
-| ---- | ---- | ---- |
-| Users | `users.view` `users.manage` | 用户查询、创建、编辑、状态变更、重置密码 |
-| Roles | `roles.view` `roles.manage` | 角色查询、权限目录查询、角色创建、权限维护 |
-| Orders | `orders.view` `orders.manage` | 创建订单、确认订单、查询订单、清缓存 |
-| Inventory | `inventory.view` `inventory.manage` | 查询库存、创建库存、补货 |
-| Payments | `payments.view` `payments.manage` | 未来支付查询、补单、对账、人工确认 |
-| Modules | `modules.view` | 模块列表、依赖图、边界校验 |
-
-如果后续需要更细粒度控制，可以再拆分成：
-
-- `orders.create`
-- `orders.confirm`
-- `inventory.replenish`
-- `inventory.create`
-- `modules.verify`
-
-但在当前项目阶段，建议先采用“view/manage”两级模型，复杂度更可控。
+现有参考实现：`tests/DotNetModulith.IntegrationTests/UsersApiTests.cs`。
 
 ## 12. 当前实现的优点
 
@@ -433,26 +332,17 @@ public async Task<ApiResponse<object?>> ReplenishStock(...)
 - 通过 `TokenVersion` 避免密码修改、账号禁用后的旧 Token 继续可用
 - 策略名直接复用权限码，控制器使用简单
 - 角色、权限、用户管理能力已经具备，扩展到其他模块的成本较低
+- 认证与越权失败统一走 `HTTP 200 + 业务码`，与全局响应契约一致
 
 ## 13. 当前实现的限制
 
-当前仍存在几个明显边界：
+- 登录签发时未把角色权限直接放入 JWT，每次请求都需要访问数据库
+  （已通过 `IUserAuthCache` 做缓存，见 `AuthCacheOptions`）
+- 权限目录集中维护在 `UserPermissions.Definitions`，模块增多后需要考虑是否按模块拆分文件
+- 各模块的 `*Permissions` 静态类与 `PermissionCodes` 存在常量重复，
+  新增权限码时需要同步两处
 
-- 登录签发时未把角色权限直接放入 JWT，需要每次请求访问数据库
-- 当前权限目录集中在 `Users` 模块领域对象中，后续模块权限增多时需要考虑是否继续集中维护
-- `Payments` 等尚未暴露对外 API 的模块，未来一旦新增控制器，还需要补充对应权限点与策略
-
-## 14. 推荐的实施顺序
-
-如果要把 RBAC 真正覆盖整个项目，建议按以下顺序推进：
-
-1. 为新增 API 模块先补齐权限常量
-2. 给新控制器逐个加上 `[Authorize(Policy = ...)]`
-3. 为不同业务岗位创建角色并配置权限
-4. 增加未授权、无权限、会话失效相关测试
-5. 评估是否把权限目录按模块拆分文件组织
-
-## 15. 一句话总结
+## 14. 一句话总结
 
 当前项目已经具备一套可用的认证鉴权内核：
 
@@ -460,5 +350,4 @@ public async Task<ApiResponse<object?>> ReplenishStock(...)
 - 会话有效性靠 `user_sessions + token_version`
 - 授权采用 `User -> Role -> Permission`
 - 控制器通过 `[Authorize(Policy = 权限码)]` 落地
-
-当前项目已经把 RBAC 落到了 `Users`、`Orders`、`Inventory`、`Modules` 这些对外 API 模块。后续如果新增 `Payments` 等外部接口，最直接的方式仍然是继续扩展 `UserPermissions`，并在控制器上显式声明对应权限策略。
+- 鉴权失败统一返回 `HTTP 200` + `ApiCodes.Common.Unauthorized` / `ApiCodes.Common.Forbidden`

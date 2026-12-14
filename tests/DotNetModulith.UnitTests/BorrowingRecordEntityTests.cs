@@ -1,4 +1,6 @@
 using DotNetModulith.Modules.Borrowing.Domain;
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
 using FluentAssertions;
 using Xunit;
 
@@ -6,6 +8,11 @@ namespace DotNetModulith.UnitTests;
 
 public class BorrowingRecordEntityTests
 {
+    /// <summary>
+    /// 测试使用的最大续借次数，与 BorrowingOptions.MaxRenewalCount 默认值一致
+    /// </summary>
+    private const int MaxRenewals = 3;
+
     [Fact]
     public void Create_ShouldInitializePropertiesCorrectly()
     {
@@ -63,8 +70,8 @@ public class BorrowingRecordEntityTests
 
         var act = () => entity.Return(new DateOnly(2026, 6, 12), DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Only borrowed or overdue records can be returned");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Borrowing.InvalidStatusForReturn);
     }
 
     [Fact]
@@ -81,8 +88,8 @@ public class BorrowingRecordEntityTests
 
         var act = () => entity.Return(new DateOnly(2026, 6, 12), DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Only borrowed or overdue records can be returned");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Borrowing.InvalidStatusForReturn);
     }
 
     [Fact]
@@ -115,7 +122,7 @@ public class BorrowingRecordEntityTests
 
         var newDueDate = new DateOnly(2026, 6, 30);
         var now = DateTimeOffset.UtcNow;
-        entity.Renew(newDueDate, now);
+        entity.Renew(newDueDate, MaxRenewals, now);
 
         entity.RenewalCount.Should().Be(1);
         entity.DueDate.Should().Be(newDueDate);
@@ -133,9 +140,9 @@ public class BorrowingRecordEntityTests
             new DateOnly(2026, 6, 15),
             DateTimeOffset.UtcNow);
 
-        entity.Renew(new DateOnly(2026, 6, 30), DateTimeOffset.UtcNow);
-        entity.Renew(new DateOnly(2026, 7, 15), DateTimeOffset.UtcNow);
-        entity.Renew(new DateOnly(2026, 7, 30), DateTimeOffset.UtcNow);
+        entity.Renew(new DateOnly(2026, 6, 30), MaxRenewals, DateTimeOffset.UtcNow);
+        entity.Renew(new DateOnly(2026, 7, 15), MaxRenewals, DateTimeOffset.UtcNow);
+        entity.Renew(new DateOnly(2026, 7, 30), MaxRenewals, DateTimeOffset.UtcNow);
 
         entity.RenewalCount.Should().Be(3);
     }
@@ -150,14 +157,14 @@ public class BorrowingRecordEntityTests
             new DateOnly(2026, 6, 15),
             DateTimeOffset.UtcNow);
 
-        entity.Renew(new DateOnly(2026, 6, 30), DateTimeOffset.UtcNow);
-        entity.Renew(new DateOnly(2026, 7, 15), DateTimeOffset.UtcNow);
-        entity.Renew(new DateOnly(2026, 7, 30), DateTimeOffset.UtcNow);
+        entity.Renew(new DateOnly(2026, 6, 30), MaxRenewals, DateTimeOffset.UtcNow);
+        entity.Renew(new DateOnly(2026, 7, 15), MaxRenewals, DateTimeOffset.UtcNow);
+        entity.Renew(new DateOnly(2026, 7, 30), MaxRenewals, DateTimeOffset.UtcNow);
 
-        var act = () => entity.Renew(new DateOnly(2026, 8, 15), DateTimeOffset.UtcNow);
+        var act = () => entity.Renew(new DateOnly(2026, 8, 15), MaxRenewals, DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Maximum renewal count reached");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Borrowing.MaxRenewalReached);
     }
 
     [Fact]
@@ -172,10 +179,10 @@ public class BorrowingRecordEntityTests
 
         entity.Return(new DateOnly(2026, 6, 10), DateTimeOffset.UtcNow);
 
-        var act = () => entity.Renew(new DateOnly(2026, 6, 30), DateTimeOffset.UtcNow);
+        var act = () => entity.Renew(new DateOnly(2026, 6, 30), MaxRenewals, DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Only borrowed or overdue records can be renewed");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Borrowing.InvalidStatusForRenew);
     }
 
     [Fact]
@@ -209,8 +216,8 @@ public class BorrowingRecordEntityTests
 
         var act = () => entity.MarkLost(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Only borrowed or overdue records can be marked as lost");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Borrowing.InvalidStatusForMarkLost);
     }
 
     [Fact]
@@ -263,5 +270,58 @@ public class BorrowingRecordEntityTests
         entity.MarkOverdue(today, DateTimeOffset.UtcNow);
 
         entity.Status.Should().Be(BorrowingStatus.Returned);
+    }
+
+    [Fact]
+    public void Renew_WithCustomMaxRenewalCount_ShouldRespectConfiguredLimit()
+    {
+        var entity = BorrowingRecordEntity.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            new DateOnly(2026, 6, 1),
+            new DateOnly(2026, 6, 15),
+            DateTimeOffset.UtcNow);
+
+        entity.Renew(new DateOnly(2026, 6, 30), 1, DateTimeOffset.UtcNow);
+
+        var act = () => entity.Renew(new DateOnly(2026, 7, 15), 1, DateTimeOffset.UtcNow);
+
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Borrowing.MaxRenewalReached);
+    }
+
+    [Fact]
+    public void Renew_WithZeroMaxRenewalCount_ShouldRejectFirstRenewal()
+    {
+        var entity = BorrowingRecordEntity.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            new DateOnly(2026, 6, 1),
+            new DateOnly(2026, 6, 15),
+            DateTimeOffset.UtcNow);
+
+        var act = () => entity.Renew(new DateOnly(2026, 6, 30), 0, DateTimeOffset.UtcNow);
+
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Borrowing.MaxRenewalReached);
+    }
+
+    [Fact]
+    public void Renew_WhenOverdue_ShouldResetStatusToBorrowed()
+    {
+        var entity = BorrowingRecordEntity.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            new DateOnly(2026, 6, 1),
+            new DateOnly(2026, 6, 15),
+            DateTimeOffset.UtcNow);
+
+        entity.MarkOverdue(new DateOnly(2026, 6, 20), DateTimeOffset.UtcNow);
+        entity.Status.Should().Be(BorrowingStatus.Overdue);
+
+        entity.Renew(new DateOnly(2026, 7, 20), MaxRenewals, DateTimeOffset.UtcNow);
+
+        entity.Status.Should().Be(BorrowingStatus.Borrowed);
+        entity.RenewalCount.Should().Be(1);
     }
 }

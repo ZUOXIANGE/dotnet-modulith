@@ -179,8 +179,9 @@ public static class Extensions
                     .AddHttpClientInstrumentation()
                     .AddNpgsql()
                     .AddFusionCacheInstrumentation()
-                    .AddEntityFrameworkCoreInstrumentation(options =>
-                        options.SetDbStatementForText = true)
+                    // 自 1.13.0-beta.1 起 SetDbStatementForText 已移除，SQL 语句采集恒为开启。
+                    // 具体输出 db.statement 还是 db.query.text 由 OTEL_SEMCONV_STABILITY_OPT_IN 决定。
+                    .AddEntityFrameworkCoreInstrumentation()
                     .AddSource("TickerQ")
                     .AddSource("DotNetModulith.Modules.Notifications");
 

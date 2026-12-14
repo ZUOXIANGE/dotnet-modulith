@@ -1,4 +1,6 @@
 using DotNetModulith.Modules.Members.Domain;
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
 using FluentAssertions;
 using Xunit;
 
@@ -138,8 +140,8 @@ public class MemberEntityTests
 
         var act = () => entity.IncrementBorrowCount(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("member has reached maximum borrow limit");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Member.BorrowLimitReached);
     }
 
     [Fact]
@@ -180,8 +182,8 @@ public class MemberEntityTests
 
         var act = () => entity.DecrementBorrowCount(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("member has no borrowed books");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Member.NoBorrowedBooks);
     }
 
     [Fact]
@@ -221,8 +223,8 @@ public class MemberEntityTests
 
         var act = () => entity.Suspend(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("cannot suspend a cancelled member");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Member.CannotSuspendCancelled);
     }
 
     [Fact]
@@ -284,8 +286,8 @@ public class MemberEntityTests
 
         var act = () => entity.Cancel(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("cannot cancel a member with borrowed books");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Member.CannotCancelWithBorrowedBooks);
     }
 
     [Fact]

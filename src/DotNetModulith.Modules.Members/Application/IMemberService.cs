@@ -13,4 +13,9 @@ public interface IMemberService
     Task IncrementBorrowCountAsync(Guid memberId, CancellationToken ct);
     Task DecrementBorrowCountAsync(Guid memberId, CancellationToken ct);
     Task<IReadOnlyDictionary<Guid, string>> GetMemberNamesByIdsAsync(IEnumerable<Guid> ids, CancellationToken ct);
+
+    /// <summary>
+    /// 按关键字（姓名 / 手机号 / 邮箱）检索会员 ID，用于其他模块的列表关键字过滤
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetMemberIdsByKeywordAsync(string keyword, CancellationToken ct);
 }

@@ -11,4 +11,9 @@ public interface IBookService
     Task BorrowBookAsync(Guid bookId, CancellationToken ct);
     Task ReturnBookAsync(Guid bookId, CancellationToken ct);
     Task<IReadOnlyDictionary<Guid, string>> GetBookTitlesByIdsAsync(IEnumerable<Guid> ids, CancellationToken ct);
+
+    /// <summary>
+    /// 按关键字（书名 / ISBN / 作者）检索图书 ID，用于其他模块的列表关键字过滤
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetBookIdsByKeywordAsync(string keyword, CancellationToken ct);
 }

@@ -4,7 +4,7 @@
 
 ## 1. 系统概述
 
-图书馆管理系统是一个基于 ASP.NET Core 10 的模块化单体（Modulith）应用，借鉴 Spring Modulith 设计理念，结合 DDD、事件驱动、CQRS 与 OpenTelemetry 可观测性。前端使用 Vue 3 + Naive UI，后端统一返回 `ApiResponse<T>` 格式（HTTP 200 + `code` 区分业务结果）。
+图书馆管理系统是一个基于 ASP.NET Core 11 的模块化单体（Modulith）应用，借鉴 Spring Modulith 设计理念，结合 DDD、事件驱动、CQRS 与 OpenTelemetry 可观测性。前端使用 Vue 3 + Naive UI，后端统一返回 `ApiResponse<T>` 格式（HTTP 200 + `code` 区分业务结果）。
 
 ### 业务场景
 
@@ -22,10 +22,10 @@
 
 | 类别     | 技术                                                  |
 | -------- | ----------------------------------------------------- |
-| 运行时   | .NET 10                                               |
+| 运行时   | .NET 11                                               |
 | Web      | ASP.NET Core Controllers + OpenAPI + Vue 3 + Naive UI |
 | 认证鉴权 | JWT Bearer + RBAC（用户-角色-权限）                   |
-| 数据库   | PostgreSQL + EF Core 10                               |
+| 数据库   | PostgreSQL + EF Core 11                               |
 | 消息     | RabbitMQ + DotNetCore.CAP（含 Outbox）                |
 | 调度     | TickerQ（独立数据库 `tickerqdb`）                     |
 | 缓存     | FusionCache（L1 内存 + L2 Redis）                     |
@@ -389,7 +389,7 @@ graph TD
 
 ### 8.1 前置条件
 
-- .NET 10 SDK
+- .NET 11 SDK
 - Docker Desktop
 - Node.js 18+
 

@@ -1,3 +1,6 @@
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
+
 namespace DotNetModulith.Modules.Books.Domain;
 
 public sealed class BookEntity
@@ -79,7 +82,7 @@ public sealed class BookEntity
     public void BorrowCopy(DateTimeOffset now)
     {
         if (AvailableCopies <= 0)
-            throw new InvalidOperationException("No available copies to borrow");
+            throw new BusinessException("no available copies to borrow", ApiCodes.Book.NoAvailableCopies);
 
         AvailableCopies--;
         if (AvailableCopies == 0)
@@ -90,7 +93,7 @@ public sealed class BookEntity
     public void ReturnCopy(DateTimeOffset now)
     {
         if (AvailableCopies >= TotalCopies)
-            throw new InvalidOperationException("All copies are already returned");
+            throw new BusinessException("all copies are already returned", ApiCodes.Book.AllCopiesReturned);
 
         AvailableCopies++;
         if (AvailableCopies > 0 && Status == BookStatus.OutOfStock)

@@ -31,6 +31,7 @@
 import { ref, reactive, onMounted, h } from 'vue'
 import { useMessage, type DataTableColumns, NButton, NTag } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 import DetailDrawer, { type DetailField } from '@/components/DetailDrawer.vue'
 
 interface NotificationItem {
@@ -79,6 +80,7 @@ const pagination = reactive({
 const typeTagMap: Record<string, { type: 'info' | 'warning' | 'success' | 'error' | 'default'; label: string }> = {
   BorrowDue: { type: 'info', label: '借阅到期' },
   Overdue: { type: 'warning', label: '借阅逾期' },
+  ReservationCreated: { type: 'info', label: '预约成功' },
   ReservationAvailable: { type: 'success', label: '预约可借' },
   FineIssued: { type: 'error', label: '罚款通知' },
   System: { type: 'default', label: '系统通知' }
@@ -90,7 +92,14 @@ const columns: DataTableColumns<NotificationItem> = [
     key: 'isRead',
     width: 40,
     render(row) {
-      return h('span', { style: { color: row.isRead ? '#ccc' : '#2080f0', fontSize: '18px', lineHeight: 1 } }, row.isRead ? '●' : '●')
+      return h('span', {
+        title: row.isRead ? '已读' : '未读',
+        style: {
+          color: row.isRead ? 'var(--n-text-color-3, #ccc)' : '#2080f0',
+          fontSize: '18px',
+          lineHeight: 1
+        }
+      }, row.isRead ? '○' : '●')
     }
   },
   { title: '标题', key: 'title', width: 180 },
@@ -191,7 +200,7 @@ async function handleMarkRead(row: NotificationItem) {
     fetchNotifications()
     fetchUnreadCount()
   } else {
-    message.error(res.msg || '操作失败')
+    message.error(resolveCodeMessage(res.code, res.msg))
   }
 }
 
@@ -202,7 +211,7 @@ async function handleMarkAllRead() {
     fetchNotifications()
     fetchUnreadCount()
   } else {
-    message.error(res.msg || '操作失败')
+    message.error(resolveCodeMessage(res.code, res.msg))
   }
 }
 

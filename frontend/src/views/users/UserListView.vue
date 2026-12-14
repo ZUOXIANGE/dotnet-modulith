@@ -90,6 +90,7 @@
 import { ref, reactive, onMounted, h } from 'vue'
 import { useMessage, useDialog, type FormInst, type FormRules, type DataTableColumns, NButton, NSpace, NTag } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 import { usePermission } from '@/composables/usePermission'
 import DetailDrawer, { type DetailField } from '@/components/DetailDrawer.vue'
 
@@ -312,7 +313,7 @@ async function handleCreate() {
       createForm.roleIds = []
       fetchUsers()
     } else {
-      message.error(res.msg || '创建失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -347,7 +348,7 @@ async function handleUpdate() {
       showEditDialog.value = false
       fetchUsers()
     } else {
-      message.error(res.msg || '更新失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -375,7 +376,7 @@ async function handleAssignRoles() {
       showRolesDialog.value = false
       fetchUsers()
     } else {
-      message.error(res.msg || '分配失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -391,12 +392,16 @@ async function handleDisable(row: UserItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.put(`/users/${row.id}/status`, { isActive: false })
-      if (res.code === 200) {
-        message.success('已禁用')
-        fetchUsers()
-      } else {
-        message.error(res.msg || '操作失败')
+      try {
+        const res = await api.put(`/users/${row.id}/status`, { isActive: false })
+        if (res.code === 200) {
+          message.success('已禁用')
+          fetchUsers()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })
@@ -408,7 +413,7 @@ async function handleEnable(row: UserItem) {
     message.success('已启用')
     fetchUsers()
   } else {
-    message.error(res.msg || '操作失败')
+    message.error(resolveCodeMessage(res.code, res.msg))
   }
 }
 
@@ -435,7 +440,7 @@ async function handleResetPassword() {
       message.success('密码重置成功')
       showResetDialog.value = false
     } else {
-      message.error(res.msg || '重置失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -451,11 +456,15 @@ function handleForceLogout(row: UserItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.post(`/users/${row.id}/force-logout`, { reason: '管理操作' })
-      if (res.code === 200) {
-        message.success('已强制登出')
-      } else {
-        message.error(res.msg || '操作失败')
+      try {
+        const res = await api.post(`/users/${row.id}/force-logout`, { reason: '管理操作' })
+        if (res.code === 200) {
+          message.success('已强制登出')
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })

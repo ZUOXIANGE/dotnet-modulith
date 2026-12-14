@@ -5,80 +5,183 @@
 | 模式 | 适用场景 | 实现 |
 |------|---------|------|
 | 事件驱动（异步） | 最终一致性、跨模块解耦、长时间流程 | CAP + RabbitMQ Outbox |
-| 同步调用（模块 API） | 实时校验、事务内操作、强一致性 | Spring Modulith API 模式 |
+| 同步调用（模块公开 API） | 实时校验、事务内操作、强一致性 | DI 注入公开接口 |
 
 ## 1. 事件驱动（异步）
 
 ### 1.1 事件定义
 
-所有集成事件定义在 `DotNetModulith.Abstractions/Events`：
+所有集成事件定义在 `DotNetModulith.Abstractions/Events`，统一继承 `IntegrationEvent`：
 
 ```csharp
 namespace DotNetModulith.Abstractions.Events;
 
-public sealed record OrderCreatedIntegrationEvent(
-    Guid OrderId, string CustomerId, decimal TotalAmount,
-    List<OrderLineItem> Lines, DateTimeOffset CreatedAt);
+public sealed record BookBorrowedIntegrationEvent : IntegrationEvent
+{
+    public Guid BorrowingRecordId { get; init; }
+    public Guid BookId { get; init; }
+    public string BookTitle { get; init; } = string.Empty;
+    public Guid MemberId { get; init; }
+    public string MemberName { get; init; } = string.Empty;
+    public DateOnly DueDate { get; init; }
 
-public sealed record OrderLineItem(string ProductId, string ProductName,
-    int Quantity, decimal UnitPrice);
+    [JsonConstructor]
+    public BookBorrowedIntegrationEvent(
+        Guid borrowingRecordId, Guid bookId, string bookTitle,
+        Guid memberId, string memberName, DateOnly dueDate)
+    {
+        // ...
+    }
+}
 ```
+
+约束：
+
+- 事件名使用 `XxxIntegrationEvent`，`EventType` 由基类自动取类型名
+- 必须提供 `[JsonConstructor]` 供 CAP 序列化/反序列化
+- 事件是跨模块契约，字段只增不减
+
+现有事件清单：
+
+| 事件 | 发布模块 | 订阅模块 |
+|------|---------|---------|
+| `BookBorrowedIntegrationEvent` | Borrowing | Notifications、Reports |
+| `BookReturnedIntegrationEvent` | Borrowing | Notifications、Reservation、Reports |
+| `BookOverdueIntegrationEvent` | Borrowing | Fines、Notifications |
+| `ReservationCreatedIntegrationEvent` | Reservation | Notifications |
+| `ReservationAvailableIntegrationEvent` | Reservation | Notifications |
+| `ReservationExpiredIntegrationEvent` | Reservation | Notifications |
+| `FineCreatedIntegrationEvent` | Fines | Notifications |
+| `FinePaidIntegrationEvent` | Fines | Notifications |
+
+> 语义约定：`ReservationCreatedIntegrationEvent` 表示「会员进入预约队列」，
+> `ReservationAvailableIntegrationEvent` 表示「预约已被满足、图书可为该会员保留」。
+> 两者不可混用，创建预约时只发布前者。
 
 ### 1.2 事件声明
 
-每个模块在 `IModule` 实现中声明发布和订阅的事件：
+每个模块在 `IModule` 实现中声明发布和订阅的事件，声明使用 `nameof`：
 
 ```csharp
-// 库存模块声明：发布哪些事件、订阅哪些事件
-public IReadOnlyList<string> PublishedEvents =>
-[
-    "modulith.inventory.StockReservedIntegrationEvent",
-    "modulith.inventory.StockInsufficientIntegrationEvent",
-];
+public sealed class BorrowingModule : IModule
+{
+    public IReadOnlyList<string> PublishedEvents =>
+    [
+        nameof(BookBorrowedIntegrationEvent),
+        nameof(BookReturnedIntegrationEvent),
+        nameof(BookOverdueIntegrationEvent)
+    ];
 
-public IReadOnlyList<string> SubscribedEvents =>
-[
-    "modulith.orders.OrderCreatedIntegrationEvent",
-    "modulith.orders.OrderCancelledIntegrationEvent",
-];
+    public IReadOnlyList<string> SubscribedEvents => [];
+}
 ```
 
 ### 1.3 事件发布
 
-使用 CAP 事务作用域，在数据库事务内发布事件（Outbox 模式）：
+使用 CAP 事务，保证业务数据与消息同事务落库（Outbox 模式）：
 
 ```csharp
-await CapTransactionScope.ExecuteAsync(
-    _dbContext,
-    _capPublisher,
-    async ct =>
-    {
-        await _orderRepository.AddAsync(order, ct);
-        await _domainEventDispatcher.DispatchAsync([domainEvent], ct);
-    },
-    cancellationToken);
+using var transaction = _dbContext.Database.BeginTransaction(_capPublisher, autoCommit: false);
+
+await _bookService.BorrowBookAsync(input.BookId, ct);
+await _memberService.IncrementBorrowCountAsync(input.MemberId, ct);
+
+_dbContext.BorrowingRecords.Add(entity);
+await _dbContext.SaveChangesAsync(ct);
+
+await _capPublisher.PublishAsync(
+    nameof(BookBorrowedIntegrationEvent),
+    new BookBorrowedIntegrationEvent(entity.Id, entity.BookId, book.Title,
+        entity.MemberId, member.Name, entity.DueDate),
+    cancellationToken: ct);
+
+transaction.Commit();
 ```
+
+关键点：
+
+- `autoCommit: false` 表示由调用方显式 `Commit()`
+- `PublishAsync` 的 `name` 必须与订阅方的 `[CapSubscribe(nameof(...))]` 一致
+- 事务内禁止出现跨模块的 HTTP 调用
 
 ### 1.4 事件订阅
 
-订阅者放在 `Application/Subscribers`：
+订阅者放在 `Application/Subscribers`，实现 `ICapSubscribe` 并注册为 Scoped：
 
 ```csharp
-namespace DotNetModulith.Modules.Inventory.Application.Subscribers;
-
-public sealed class OrderEventSubscriber : ICapSubscribe
+public sealed class OverdueFineSubscriber : ICapSubscribe
 {
-    // [CapSubscribe(...)] 方法
+    [CapSubscribe(nameof(BookOverdueIntegrationEvent))]
+    public async Task HandleBookOverdueAsync(BookOverdueIntegrationEvent @event, CancellationToken ct)
+    {
+        // 幂等处理：同一事件重复投递不应产生重复数据
+    }
 }
 ```
+
+```csharp
+services.AddScoped<OverdueFineSubscriber>();
+```
+
+订阅者必须保证**幂等**：CAP 失败重试会导致同一事件多次投递。
+
+### 1.5 消费组（重要）
+
+CAP 的消费组决定「谁会收到这条消息」：
+
+- **同一消费组内的同名订阅者是竞争消费**，一条消息只会被其中一个订阅者处理
+- **不同消费组之间是广播**，每个组都会收到一份
+
+集成事件语义上需要广播，因此**每个模块的订阅者必须声明各自的 `Group`**：
+
+```csharp
+// Fines 模块
+[CapSubscribe(nameof(BookOverdueIntegrationEvent), Group = "fines")]
+
+// Notifications 模块
+[CapSubscribe(nameof(BookOverdueIntegrationEvent), Group = "notifications")]
+```
+
+若不显式指定 `Group`，所有订阅者都会落到 `CapOptions.DefaultGroupName`（`modulith`），
+CAP 启动时会打印告警：
+
+```
+We detected that you have duplicate subscribers (BookOverdueIntegrationEvent) in same group (modulith.v1), this will cause diversity behavior.
+```
+
+此时同一条逾期事件只会被 Fines 或 Notifications 其中之一消费，导致罚款或通知随机丢失。
+
+当前分组约定：
+
+| 订阅者 | Group |
+|--------|-------|
+| `OverdueFineSubscriber`（Fines） | `fines` |
+| `BorrowingEventSubscriber` / `ReservationEventSubscriber` / `FineEventSubscriber`（Notifications） | `notifications` |
+| `BookReturnedSubscriber`（Reservation） | `reservation` |
+| `BorrowingEventSubscriber`（Reports） | `reports` |
+
+同一模块内的多个订阅者方法可以共用一个组名（它们处理的事件名不同，不会互相竞争）。
+
+### 1.6 启动期投递窗口（重要）
+
+CAP 的 `ConsumerRegister` 在宿主启动后异步完成「声明队列 → 绑定 exchange → `BasicConsume`」。
+在此之前发布到 `modulith.events`（topic exchange）的消息**因无匹配 binding 被 broker 静默丢弃**，
+既不会进入 Outbox 重试，也不会产生任何错误日志。
+
+后果：应用刚启动的瞬间产生的集成事件会永久丢失。
+
+- 生产环境：宿主启动完成到 CAP 就绪通常只有几十毫秒，但定时任务（TickerQ）与预热脚本仍可能踩中。
+  若存在启动即触发的发布方，应在就绪探针（`/health/ready`）中纳入 CAP 消费队列状态。
+- 集成测试：`MessagingClosedLoopTests` 通过 `MessagingApiWebApplicationFactory.EnsureMessagingReadyAsync`
+  轮询 RabbitMQ Management API，确认 `fines.v1` / `notifications.v1` / `reservation.v1` / `reports.v1`
+  四个队列均已有活跃消费者后才发布消息。
 
 ## 2. 同步调用（Spring Modulith API 模式）
 
 ### 2.1 概念
 
-受 Spring Modulith 启发，模块可以暴露公开 API 接口供其他模块直接调用。这适用于需要**同步响应**的场景（如实时库存校验、订单创建时的库存预留）。
-
-对比 Spring Modulith：
+受 Spring Modulith 启发，模块可以暴露公开接口供其他模块直接调用。
+这适用于需要**同步响应**的场景，例如借阅时校验图书与会员状态。
 
 | Spring Modulith | DotNetModulith |
 |---|---|
@@ -86,200 +189,70 @@ public sealed class OrderEventSubscriber : ICapSubscribe
 | `@NamedInterface("order")` 命名的模块内部调用 | DI 注入 `IXxxService` 接口 |
 | `Architecture Tests` 强制执行模块边界 | ArchUnitNET 测试强制执行 |
 
-### 2.2 实现步骤（以 Orders → Inventory 为例）
+### 2.2 现有公开接口
 
-#### Step 1：被调用模块定义公开 API 接口
+| 接口 | 所属模块 | 命名空间 | 用途 |
+|------|---------|---------|------|
+| `IBookService` | Books | `Modules.Books.Application` | 图书查询、借还复本、按关键字检索 ID |
+| `IMemberService` | Members | `Modules.Members.Application` | 会员查询、借阅计数增减、按关键字检索 ID |
+| `IStorageUploadSessionService` | Storage | `Modules.Storage.Api` | 上传会话消费 |
+| `IStorageReadService` | Storage | `Modules.Storage.Api` | 预签名读取地址 |
 
-在 `Api` 命名空间下定义 `public interface` 和配套 DTO：
+### 2.3 实现约束
 
-```csharp
-// DotNetModulith.Modules.Inventory/Api/IInventoryService.cs
-namespace DotNetModulith.Modules.Inventory.Api;
+被调用模块：
 
-public interface IInventoryService
-{
-    Task<Result> CheckStockAsync(IReadOnlyList<CheckStockLine> lines, CancellationToken ct = default);
-    Task<Result> ReserveStockAsync(string orderId, IReadOnlyList<ReserveStockLine> lines, CancellationToken ct = default);
-}
+- 接口必须 `public`，实现类必须 `internal sealed`
+- 接口与配套 DTO 放在模块的公开命名空间（`Api` 或 `Application`）
+- 在模块的 `*ServiceCollectionExtensions` 中注册 `services.AddScoped<IXxxService, XxxService>()`
+- 业务失败抛 `BusinessException` 并携带领域业务码
 
-public sealed record CheckStockLine(string ProductId, int Quantity);
-public sealed record ReserveStockLine(string ProductId, int Quantity);
-```
+调用模块：
 
-关键约束：
-- 接口必须 `public`（对外公开）
-- 接口和 DTO 都放在 `Api` 命名空间
-- 返回类型使用 `DotNetModulith.Abstractions.Results.Result`
-- 接口位置：[IInventoryService.cs](../src/DotNetModulith.Modules.Inventory/Api/IInventoryService.cs)
+- 在 `.csproj` 中添加对被调用模块的项目引用
+- 构造函数注入接口，禁止注入对方的 `DbContext` 或仓储
 
-#### Step 2：实现类放在 Application 层
-
-实现类标记为 `internal sealed`，外部模块无法直接实例化或引用：
+示例（Borrowing → Books）：
 
 ```csharp
-// DotNetModulith.Modules.Inventory/Application/Services/InventoryService.cs
-namespace DotNetModulith.Modules.Inventory.Application.Services;
-
-internal sealed class InventoryService : IInventoryService
+internal sealed class BorrowingService : IBorrowingService
 {
-    private readonly IStockRepository _stockRepository;
-    private readonly InventoryDbContext _dbContext;
-    private readonly ICapPublisher _capPublisher;
+    private readonly IBookService _bookService;
 
-    // 构造函数注入
-    public InventoryService(IStockRepository stockRepository,
-        InventoryDbContext dbContext, ICapPublisher capPublisher) { ... }
+    public BorrowingService(IBookService bookService) => _bookService = bookService;
 
-    public async Task<Result> CheckStockAsync(...) { /* 实现 */ }
-    public async Task<Result> ReserveStockAsync(...) { /* 实现 */ }
-}
-```
-
-实现位置：[InventoryService.cs](../src/DotNetModulith.Modules.Inventory/Application/Services/InventoryService.cs)
-
-#### Step 3：模块注册 DI
-
-在 `IModule.AddModuleServices()` 中注册接口与实现：
-
-```csharp
-// DotNetModulith.Modules.Inventory/InventoryModule.cs
-public IServiceCollection AddModuleServices(IServiceCollection services, IConfiguration configuration)
-{
-    services.AddScoped<IInventoryService, InventoryService>();  // 关键行
-    services.AddInventoryJobServices(configuration);
-    services.AddTransient<OrderEventSubscriber>();
-    return services;
-}
-```
-
-注册位置：[InventoryModule.cs:L58](../src/DotNetModulith.Modules.Inventory/InventoryModule.cs#L58)
-
-#### Step 4：调用模块添加项目引用
-
-在调用模块的 `.csproj` 中添加对被调用模块的项目引用：
-
-```xml
-<!-- DotNetModulith.Modules.Orders.csproj -->
-<ItemGroup>
-    <ProjectReference Include="..\DotNetModulith.Modules.Inventory\DotNetModulith.Modules.Inventory.csproj" />
-</ItemGroup>
-```
-
-#### Step 5：调用模块注入并使用
-
-```csharp
-// DotNetModulith.Modules.Orders/Application/Commands/CreateOrder/CreateOrderCommandHandler.cs
-public sealed class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Guid>
-{
-    private readonly IInventoryService _inventoryService;
-
-    public CreateOrderCommandHandler(..., IInventoryService inventoryService)
+    public async Task<BorrowingDetails> BorrowBookAsync(CreateBorrowingInput input, CancellationToken ct)
     {
-        _inventoryService = inventoryService;
-    }
-
-    public async ValueTask<Guid> Handle(CreateOrderCommand command, CancellationToken cancellationToken)
-    {
-        // 步骤 1：实时校验库存
-        var checkResult = await _inventoryService.CheckStockAsync(
-            command.Lines.Select(l => new CheckStockLine(l.ProductId, l.Quantity)).ToList(),
-            cancellationToken);
-
-        if (!checkResult.IsSuccess)
-            throw new BusinessException(checkResult.Error!, ApiCodes.Inventory.InsufficientStock, 422);
-
-        // ... 创建订单 ...
-
-        // 步骤 2：同步预留库存
-        var reserveResult = await _inventoryService.ReserveStockAsync(
-            order.Id.ToString(),
-            command.Lines.Select(l => new ReserveStockLine(l.ProductId, l.Quantity)).ToList(),
-            cancellationToken);
-
-        if (!reserveResult.IsSuccess)
-            throw new BusinessException(reserveResult.Error!, ApiCodes.Inventory.InsufficientStock, 422);
-
-        return order.Id;
+        var book = await _bookService.GetBookByIdAsync(input.BookId, ct);
+        if (book is null)
+            throw new BusinessException("book not found", ApiCodes.Book.NotFound);
+        // ...
     }
 }
 ```
-
-调用位置：[CreateOrderCommandHandler.cs](../src/DotNetModulith.Modules.Orders/Application/Commands/CreateOrder/CreateOrderCommandHandler.cs)
 
 ## 3. 架构测试强制执行
 
-架构测试通过 ArchUnitNET 强制执行模块边界，确保模块只能通过公开 API 通信。
+架构测试通过 ArchUnitNET 强制执行模块边界与分层依赖方向。
 
-### 3.1 允许跨模块引用公开 API
-
-Orders 模块**允许**引用 Inventory 模块的 `Api` 命名空间：
-
-```csharp
-// 这是合法的
-using DotNetModulith.Modules.Inventory.Api;
-
-public sealed class CreateOrderCommandHandler : ICommandHandler<CreateOrderCommand, Guid>
-{
-    private readonly IInventoryService _inventoryService;
-    // ...
-}
-```
-
-### 3.2 禁止跨模块引用内部实现
-
-Orders 模块**禁止**引用 Inventory 模块的内部层：
-
-```csharp
-// 以下引用会被架构测试拦截 ❌
-using DotNetModulith.Modules.Inventory.Domain;         // 禁止！
-using DotNetModulith.Modules.Inventory.Application;     // 禁止！
-using DotNetModulith.Modules.Inventory.Infrastructure;  // 禁止！
-```
-
-### 3.3 架构测试代码
-
-```csharp
-// tests/DotNetModulith.ArchitectureTests/ModuleBoundaryTests.cs
-
-// 外部模块 = 其他模块的内部层（排除公开 API 命名空间）
-private readonly IObjectProvider<IType> _ordersExternalModules =
-    Types().That().ResideInNamespace("DotNetModulith.Modules.Inventory.Application*")
-        .Or().ResideInNamespace("DotNetModulith.Modules.Inventory.Domain*")
-        .Or().ResideInNamespace("DotNetModulith.Modules.Inventory.Infrastructure*")
-        .Or().ResideInNamespace("DotNetModulith.Modules.Payments*")
-        .Or().ResideInNamespace("DotNetModulith.Modules.Notifications*")
-        .Or().ResideInNamespace("DotNetModulith.Modules.Users*")
-        .As("All non-Orders internal modules (excluding Inventory.Api)");
-
-[Fact]
-public void OrdersModule_ShouldNotReferenceOtherModuleInternals()
-{
-    var rule = Types().That().Are(_ordersModule)
-        .Should().NotDependOnAny(_ordersExternalModules)
-        .Because("Orders should communicate with other modules only through " +
-                 "their published API (e.g., Inventory.Api) or integration events")
-        .WithoutRequiringPositiveResults();
-
-    rule.Check(Architecture);
-}
-```
-
-架构测试位置：[ModuleBoundaryTests.cs](../tests/DotNetModulith.ArchitectureTests/ModuleBoundaryTests.cs)
-
-### 3.4 完整规则清单
+### 3.1 现有规则
 
 | 测试 | 检查内容 |
 |------|---------|
-| `OrdersModule_ShouldNotReferenceInventoryDomain` | Orders 不直接引用 Inventory.Domain |
-| `OrdersModule_ShouldNotReferenceOtherModuleInternals` | Orders 不引用其他模块的 Application/Domain/Infrastructure |
+| `NotificationsModule_ShouldNotReferenceOtherModules` | Notifications 不引用其他模块 |
+| `UsersModule_ShouldNotReferenceOtherModules` | Users 不引用其他模块 |
 | `DomainLayer_ShouldNotReferenceApplicationLayer` | Domain 不依赖 Application（DDD 规则） |
 | `DomainLayer_ShouldNotReferenceInfrastructureLayer` | Domain 不依赖 Infrastructure（DDD 规则） |
 | `ApplicationLayer_ShouldNotReferenceApiLayer` | Application 不依赖 Api（分层隔离） |
+| `InfrastructureLayer_ShouldNotReferenceApiLayer` | Infrastructure 不依赖 Api |
 
-运行架构测试：
+> Domain 层允许依赖 `DotNetModulith.Abstractions`（共享内核），
+> 例如领域实体状态机守卫抛出的 `BusinessException` 与 `ApiCodes`。
+
+### 3.2 运行架构测试
 
 ```bash
-dotnet test tests/DotNetModulith.ArchitectureTests
+dotnet test --project tests/DotNetModulith.ArchitectureTests
 ```
 
 ## 4. 通信模式选择决策树
@@ -290,7 +263,7 @@ dotnet test tests/DotNetModulith.ArchitectureTests
 │   → 事件驱动（CAP + RabbitMQ Outbox）
 │
 └── 必须同步返回结果、属于同一请求内的事务
-    └── 目标模块需要暴露公开 API？
+    └── 目标模块需要暴露公开接口？
         ├── 是 → 同步调用（Spring Modulith API 模式）
         └── 否 → 先让目标模块定义 `public interface IXxxService`
 ```
@@ -299,27 +272,28 @@ dotnet test tests/DotNetModulith.ArchitectureTests
 
 | 场景 | 适用模式 | 示例 |
 |------|---------|------|
-| 订单创建后发送通知 | 事件驱动 | `OrderCreatedIntegrationEvent` → Notification |
-| 下单时实时校验库存 | 同步调用 | `IInventoryService.CheckStockAsync()` |
-| 下单后扣减库存 | 同步调用 | `IInventoryService.ReserveStockAsync()` |
-| 支付完成后更新订单状态 | 事件驱动 | `PaymentCompletedIntegrationEvent` → Order |
-| 库存不足时通知管理员 | 事件驱动 | `StockInsufficientIntegrationEvent` → Notification |
+| 借阅成功后发送通知 | 事件驱动 | `BookBorrowedIntegrationEvent` → Notifications |
+| 借阅时校验图书是否存在 | 同步调用 | `IBookService.GetBookByIdAsync()` |
+| 借阅时扣减可借复本 | 同步调用 | `IBookService.BorrowBookAsync()` |
+| 图书归还后满足排队预约 | 事件驱动 | `BookReturnedIntegrationEvent` → Reservation |
+| 逾期后生成罚款 | 事件驱动 | `BookOverdueIntegrationEvent` → Fines |
+| 列表按图书/会员关键字过滤 | 同步调用 | `IBookService.GetBookIdsByKeywordAsync()` |
 
 ## 5. 反模式与注意事项
 
-### 5.1 不要绕过公开 API 直接访问内部层
+### 5.1 不要绕过公开接口直接访问内部层
 
 ```csharp
-// 错误：直接注入 OrderDbContext 或 IOrderRepository ❌
-public class InventoryService
+// 错误：直接注入对方 DbContext ❌
+public class BorrowingService
 {
-    private readonly OrdersDbContext _ordersDb;  // 禁止！
+    private readonly BooksDbContext _booksDb;  // 禁止！
 }
 
-// 正确：通过公开 API 接口调用 ✅
-public class CreateOrderCommandHandler
+// 正确：通过公开接口调用 ✅
+public class BorrowingService
 {
-    private readonly IInventoryService _inventoryService;  // 正确
+    private readonly IBookService _bookService;  // 正确
 }
 ```
 
@@ -327,22 +301,23 @@ public class CreateOrderCommandHandler
 
 ```csharp
 // 错误：公开了内部实现 ❌
-public class InventoryService : IInventoryService { }
+public class BookService : IBookService { }
 
 // 正确：实现类是 internal sealed ✅
-internal sealed class InventoryService : IInventoryService { }
+internal sealed class BookService : IBookService { }
 ```
 
 ### 5.3 避免循环依赖
 
-模块间同步调用必须是单向的。如果 A 调用 B，B 不应同步调用 A。遇到双向通信场景，至少一侧使用事件驱动。
+模块间同步调用必须是单向的。如果 A 调用 B，B 不应同步调用 A。
+遇到双向通信场景，至少一侧使用事件驱动。模块依赖关系在 `IModule.Dependencies` 中声明，
+由 `ModuleRegistry` 做拓扑排序与循环检测。
 
 ### 5.4 不要滥用同步调用
 
-同步调用会耦合模块的运行时生命周期。对于可以异步化的操作，优先使用事件驱动保持模块独立性。
+同步调用会耦合模块的运行时生命周期。对于可以异步化的操作，
+优先使用事件驱动保持模块独立性。
 
-## 6. 变更记录
+### 5.5 订阅者必须幂等
 
-| 日期 | 变更内容 |
-|------|---------|
-| 2026-05-28 | 初版：事件驱动 + Spring Modulith API 同步调用模式 |
+CAP 失败重试会导致同一事件多次投递，订阅者不得因此产生重复业务数据。

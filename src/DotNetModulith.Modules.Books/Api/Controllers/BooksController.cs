@@ -106,6 +106,6 @@ public sealed class BooksController : ControllerBase
         var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
         return Guid.TryParse(value, out var userId)
             ? userId
-            : throw new BusinessException("invalid token", ApiCodes.Auth.InvalidToken, StatusCodes.Status401Unauthorized);
+            : throw new BusinessException("invalid token", ApiCodes.Auth.InvalidToken);
     }
 }

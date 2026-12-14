@@ -85,10 +85,10 @@ internal sealed class MemberService : IMemberService
     {
         var phoneExists = await _dbContext.Members.AnyAsync(x => x.Phone == input.Phone, ct);
         if (phoneExists)
-            throw new BusinessException("phone already exists", ApiCodes.Common.ValidationFailed);
+            throw new BusinessException("phone already exists", ApiCodes.Member.PhoneAlreadyExists);
 
         if (!Enum.TryParse<MembershipType>(input.MembershipType, true, out var membershipType))
-            throw new BusinessException("invalid membership type", ApiCodes.Common.ValidationFailed);
+            throw new BusinessException("invalid membership type", ApiCodes.Member.InvalidMembershipType);
 
         var now = DateTimeOffset.UtcNow;
         var entity = MemberEntity.Create(
@@ -124,14 +124,14 @@ internal sealed class MemberService : IMemberService
     {
         var entity = await _dbContext.Members.AsTracking().FirstOrDefaultAsync(x => x.Id == memberId, ct);
         if (entity is null)
-            throw new BusinessException("member not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("member not found", ApiCodes.Member.NotFound);
 
         var phoneExists = await _dbContext.Members.AnyAsync(x => x.Phone == input.Phone && x.Id != memberId, ct);
         if (phoneExists)
-            throw new BusinessException("phone already exists", ApiCodes.Common.ValidationFailed);
+            throw new BusinessException("phone already exists", ApiCodes.Member.PhoneAlreadyExists);
 
         if (!Enum.TryParse<MembershipType>(input.MembershipType, true, out var membershipType))
-            throw new BusinessException("invalid membership type", ApiCodes.Common.ValidationFailed);
+            throw new BusinessException("invalid membership type", ApiCodes.Member.InvalidMembershipType);
 
         entity.Update(input.Name, input.Phone, input.Email, input.Address, membershipType, input.ExpiryDate, DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -156,7 +156,7 @@ internal sealed class MemberService : IMemberService
     {
         var entity = await _dbContext.Members.AsTracking().FirstOrDefaultAsync(x => x.Id == memberId, ct);
         if (entity is null)
-            throw new BusinessException("member not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("member not found", ApiCodes.Member.NotFound);
 
         entity.Cancel(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -166,7 +166,7 @@ internal sealed class MemberService : IMemberService
     {
         var entity = await _dbContext.Members.AsTracking().FirstOrDefaultAsync(x => x.Id == memberId, ct);
         if (entity is null)
-            throw new BusinessException("member not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("member not found", ApiCodes.Member.NotFound);
 
         entity.Suspend(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -176,7 +176,7 @@ internal sealed class MemberService : IMemberService
     {
         var entity = await _dbContext.Members.AsTracking().FirstOrDefaultAsync(x => x.Id == memberId, ct);
         if (entity is null)
-            throw new BusinessException("member not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("member not found", ApiCodes.Member.NotFound);
 
         entity.Activate(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -186,7 +186,7 @@ internal sealed class MemberService : IMemberService
     {
         var entity = await _dbContext.Members.AsTracking().FirstOrDefaultAsync(x => x.Id == memberId, ct);
         if (entity is null)
-            throw new BusinessException("member not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("member not found", ApiCodes.Member.NotFound);
 
         entity.IncrementBorrowCount(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -196,7 +196,7 @@ internal sealed class MemberService : IMemberService
     {
         var entity = await _dbContext.Members.AsTracking().FirstOrDefaultAsync(x => x.Id == memberId, ct);
         if (entity is null)
-            throw new BusinessException("member not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("member not found", ApiCodes.Member.NotFound);
 
         entity.DecrementBorrowCount(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -212,5 +212,17 @@ internal sealed class MemberService : IMemberService
             .Where(x => idSet.Contains(x.Id))
             .Select(x => new { x.Id, x.Name })
             .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetMemberIdsByKeywordAsync(string keyword, CancellationToken ct)
+    {
+        var kw = keyword.Trim();
+        if (kw.Length == 0)
+            return [];
+
+        return await _dbContext.Members
+            .Where(x => x.Name.Contains(kw) || x.Phone.Contains(kw) || x.Email.Contains(kw))
+            .Select(x => x.Id)
+            .ToArrayAsync(ct);
     }
 }

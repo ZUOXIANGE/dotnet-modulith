@@ -88,6 +88,7 @@
 import { ref, reactive, onMounted, h } from 'vue'
 import { useMessage, useDialog, type FormInst, type FormRules, type DataTableColumns, NButton, NSpace, NTag } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 import { usePermission } from '@/composables/usePermission'
 import DetailDrawer, { type DetailField } from '@/components/DetailDrawer.vue'
 
@@ -227,8 +228,8 @@ const form = reactive({
   email: '',
   address: '',
   membershipType: 'Normal' as string,
-  joinDate: '',
-  expiryDate: '' as string | null
+  joinDate: null as string | null,
+  expiryDate: null as string | null
 })
 
 const editForm = reactive({
@@ -237,7 +238,7 @@ const editForm = reactive({
   email: '',
   address: '',
   membershipType: 'Normal' as string,
-  expiryDate: '' as string | null
+  expiryDate: null as string | null
 })
 
 const rules: FormRules = {
@@ -312,7 +313,7 @@ function resetForm() {
   form.email = ''
   form.address = ''
   form.membershipType = 'Normal'
-  form.joinDate = ''
+  form.joinDate = null
   form.expiryDate = null
 }
 
@@ -340,7 +341,7 @@ async function handleCreate() {
       resetForm()
       fetchMembers()
     } else {
-      message.error(res.msg || '新增失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -392,7 +393,7 @@ async function handleUpdate() {
       showEditDialog.value = false
       fetchMembers()
     } else {
-      message.error(res.msg || '更新失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -408,12 +409,16 @@ function handleDelete(row: MemberItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.delete(`/members/${row.id}`)
-      if (res.code === 200) {
-        message.success('注销成功')
-        fetchMembers()
-      } else {
-        message.error(res.msg || '注销失败')
+      try {
+        const res = await api.delete(`/members/${row.id}`)
+        if (res.code === 200) {
+          message.success('注销成功')
+          fetchMembers()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })
@@ -426,12 +431,16 @@ async function handleSuspend(row: MemberItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.post(`/members/${row.id}/suspend`)
-      if (res.code === 200) {
-        message.success('停用成功')
-        fetchMembers()
-      } else {
-        message.error(res.msg || '停用失败')
+      try {
+        const res = await api.post(`/members/${row.id}/suspend`)
+        if (res.code === 200) {
+          message.success('停用成功')
+          fetchMembers()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })
@@ -443,7 +452,7 @@ async function handleActivate(row: MemberItem) {
     message.success('启用成功')
     fetchMembers()
   } else {
-    message.error(res.msg || '启用失败')
+    message.error(resolveCodeMessage(res.code, res.msg))
   }
 }
 

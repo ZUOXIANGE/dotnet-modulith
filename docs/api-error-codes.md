@@ -18,6 +18,24 @@
 - `code`：业务码（见下文）
 - `data`：业务数据或错误详情
 
+> 框架层产生的状态码同样归一化：未匹配路由返回 `ApiCodes.Common.NotFound`，
+> 方法不允许返回 `ApiCodes.Common.ValidationFailed`，未认证/无权限分别返回
+> `ApiCodes.Common.Unauthorized` / `ApiCodes.Common.Forbidden`，HTTP 状态码一律为 200。
+> 仅健康检查端点（`/health`、`/alive`、`/startup`、`/ready`）保留真实 HTTP 状态码。
+
+## 编码规则
+
+| 区间    | 归属                            |
+| ------- | ------------------------------- |
+| 2xx-5xx | 通用（与 HTTP 语义同构）        |
+| 40xxx   | 认证域 `ApiCodes.Auth`          |
+| 50xxx   | 用户与角色域 `ApiCodes.User`    |
+| 601xx   | 图书域 `ApiCodes.Book`          |
+| 602xx   | 会员域 `ApiCodes.Member`        |
+| 603xx   | 借阅域 `ApiCodes.Borrowing`     |
+| 604xx   | 预约域 `ApiCodes.Reservation`   |
+| 605xx   | 罚款域 `ApiCodes.Fine`          |
+
 ## 通用错误码（ApiCodes.Common）
 
 | code | 常量                               | 含义             | 建议处理                   |
@@ -31,43 +49,81 @@
 
 ## 认证域错误码（ApiCodes.Auth）
 
-| code  | 常量                               | 含义             | 触发场景                    |
-| ----- | ---------------------------------- | ---------------- | --------------------------- |
-| 40001 | `ApiCodes.Auth.InvalidCredentials` | 用户名或密码错误 | 登录失败                    |
-| 40002 | `ApiCodes.Auth.InvalidToken`       | 令牌无效或已失效 | 登出后令牌继续访问、黑名单  |
-| 40003 | `ApiCodes.Auth.UserDisabled`       | 用户已被禁用     | 被停用账号继续尝试登录      |
-
-## 订单域错误码（ApiCodes.Order）
-
-| code  | 常量                          | 含义                   | 触发场景             |
-| ----- | ----------------------------- | ---------------------- | -------------------- |
-| 10001 | `ApiCodes.Order.InvalidState` | 订单状态不允许当前操作 | 如已取消订单再次确认 |
-
-## 库存域错误码（ApiCodes.Inventory）
-
-| code  | 常量                                   | 含义     | 触发场景         |
-| ----- | -------------------------------------- | -------- | ---------------- |
-| 20001 | `ApiCodes.Inventory.InsufficientStock` | 库存不足 | 下单预占库存不足 |
-
-## 支付域错误码（ApiCodes.Payment）
-
-| code  | 常量                                | 含义         | 触发场景               |
-| ----- | ----------------------------------- | ------------ | ---------------------- |
-| 30001 | `ApiCodes.Payment.ProcessingFailed` | 支付处理失败 | 支付通道异常或业务拒绝 |
+| code  | 常量                               | 含义               | 触发场景                   |
+| ----- | ---------------------------------- | ------------------ | -------------------------- |
+| 40001 | `ApiCodes.Auth.InvalidCredentials` | 用户名或密码错误   | 登录失败                   |
+| 40002 | `ApiCodes.Auth.InvalidToken`       | 令牌无效或已失效   | 登出后令牌继续访问、黑名单 |
+| 40003 | `ApiCodes.Auth.UserDisabled`       | 用户已被禁用       | 被停用账号继续尝试登录     |
+| 40004 | `ApiCodes.Auth.CaptchaInvalid`     | 验证码无效或已过期 | 登录/注册验证码校验失败    |
 
 ## 用户与角色域错误码（ApiCodes.User）
 
-| code  | 常量                                | 含义         | 触发场景                 |
-| ----- | ----------------------------------- | ------------ | ------------------------ |
-| 50001 | `ApiCodes.User.UserNameAlreadyExists` | 用户名已存在 | 创建用户时用户名重复     |
-| 50002 | `ApiCodes.User.EmailAlreadyExists`    | 邮箱已存在   | 创建用户时邮箱重复       |
-| 50003 | `ApiCodes.User.RoleNotFound`          | 角色不存在   | 分配角色时角色标识无效   |
-| 50004 | `ApiCodes.User.InvalidPermission`     | 权限编码无效 | 创建或更新角色权限时非法 |
-| 50005 | `ApiCodes.User.RoleNameAlreadyExists` | 角色名已存在 | 创建角色时名称重复       |
+| code  | 常量                                  | 含义         | 触发场景                   |
+| ----- | ------------------------------------- | ------------ | -------------------------- |
+| 50001 | `ApiCodes.User.UserNameAlreadyExists` | 用户名已存在 | 创建用户时用户名重复       |
+| 50002 | `ApiCodes.User.EmailAlreadyExists`    | 邮箱已存在   | 创建用户时邮箱重复         |
+| 50003 | `ApiCodes.User.RoleNotFound`          | 角色不存在   | 分配角色时角色标识无效     |
+| 50004 | `ApiCodes.User.InvalidPermission`     | 权限编码无效 | 创建或更新角色权限时非法   |
+| 50005 | `ApiCodes.User.RoleNameAlreadyExists` | 角色名已存在 | 创建角色时名称重复         |
 | 50006 | `ApiCodes.User.InvalidCurrentPassword` | 当前密码错误 | 用户修改本人密码时校验失败 |
+
+## 图书域错误码（ApiCodes.Book）
+
+| code  | 常量                              | 含义               | 触发场景                     |
+| ----- | --------------------------------- | ------------------ | ---------------------------- |
+| 60101 | `ApiCodes.Book.NotFound`          | 图书不存在         | 借阅/更新/删除时图书标识无效 |
+| 60102 | `ApiCodes.Book.CategoryNotFound`  | 分类不存在         | 创建或更新图书时分类无效     |
+| 60103 | `ApiCodes.Book.IsbnAlreadyExists` | ISBN 已存在        | 创建或更新图书时 ISBN 重复   |
+| 60104 | `ApiCodes.Book.NoAvailableCopies` | 没有可借阅的复本   | 可借复本为 0 时仍发起借阅    |
+| 60105 | `ApiCodes.Book.AllCopiesReturned` | 所有复本均已归还   | 归还数量超过馆藏总量         |
+
+## 会员域错误码（ApiCodes.Member）
+
+| code  | 常量                                       | 含义                     | 触发场景                     |
+| ----- | ------------------------------------------ | ------------------------ | ---------------------------- |
+| 60201 | `ApiCodes.Member.NotFound`                 | 会员不存在               | 借阅/预约/罚款时会员标识无效 |
+| 60202 | `ApiCodes.Member.PhoneAlreadyExists`       | 手机号已存在             | 创建或更新会员时手机号重复   |
+| 60203 | `ApiCodes.Member.InvalidMembershipType`    | 会员类型不合法           | 会员类型枚举解析失败         |
+| 60204 | `ApiCodes.Member.NotActive`                | 会员状态不是激活态       | 停用/过期会员发起借阅或预约  |
+| 60205 | `ApiCodes.Member.BorrowLimitReached`       | 已达到最大借阅数量       | 在借数量已达会员等级上限     |
+| 60206 | `ApiCodes.Member.NoBorrowedBooks`          | 当前没有在借图书         | 在借数量为 0 时执行归还扣减  |
+| 60207 | `ApiCodes.Member.CannotSuspendCancelled`   | 已注销会员不能停用       | 对已注销会员调用停用         |
+| 60208 | `ApiCodes.Member.CannotCancelWithBorrowedBooks` | 仍有在借图书，不能注销 | 在借数量大于 0 时注销会员    |
+
+## 借阅域错误码（ApiCodes.Borrowing）
+
+| code  | 常量                                        | 含义                           | 触发场景                       |
+| ----- | ------------------------------------------- | ------------------------------ | ------------------------------ |
+| 60301 | `ApiCodes.Borrowing.NotFound`               | 借阅记录不存在                 | 归还/续借/标记遗失时标识无效   |
+| 60302 | `ApiCodes.Borrowing.InvalidStatusForReturn` | 当前状态不允许归还             | 已归还或已遗失的记录再次归还   |
+| 60303 | `ApiCodes.Borrowing.InvalidStatusForRenew`  | 当前状态不允许续借             | 已归还或已遗失的记录发起续借   |
+| 60304 | `ApiCodes.Borrowing.MaxRenewalReached`      | 已达到最大续借次数             | 续借次数达到 `MaxRenewalCount` |
+| 60305 | `ApiCodes.Borrowing.InvalidStatusForMarkLost` | 当前状态不允许标记遗失       | 已归还的记录标记遗失           |
+| 60306 | `ApiCodes.Borrowing.AlreadyBorrowedSameBook` | 该会员已借阅同一本图书且未归还 | 同一会员重复借阅同一本图书     |
+
+## 预约域错误码（ApiCodes.Reservation）
+
+| code  | 常量                                            | 含义                           | 触发场景                       |
+| ----- | ----------------------------------------------- | ------------------------------ | ------------------------------ |
+| 60401 | `ApiCodes.Reservation.NotFound`                 | 预约记录不存在                 | 查询或取消时标识无效           |
+| 60402 | `ApiCodes.Reservation.InvalidStatusForFulfill`  | 当前状态不允许满足预约         | 非待处理预约执行满足           |
+| 60403 | `ApiCodes.Reservation.InvalidStatusForCancel`   | 当前状态不允许取消预约         | 已满足/已取消/已过期的预约取消 |
+| 60404 | `ApiCodes.Reservation.DuplicatePendingReservation` | 该会员对同一本图书已有待处理预约 | 重复提交预约               |
+| 60405 | `ApiCodes.Reservation.NoPendingReservation`     | 该图书没有待处理预约           | 对无排队记录的图书执行满足     |
+
+## 罚款域错误码（ApiCodes.Fine）
+
+| code  | 常量                                   | 含义                 | 触发场景                 |
+| ----- | -------------------------------------- | -------------------- | ------------------------ |
+| 60501 | `ApiCodes.Fine.NotFound`               | 罚款记录不存在       | 支付/减免时标识无效      |
+| 60502 | `ApiCodes.Fine.InvalidStatusForPay`    | 当前状态不允许支付   | 已支付或已减免的罚款支付 |
+| 60503 | `ApiCodes.Fine.InvalidStatusForWaive`  | 当前状态不允许减免   | 已支付或已减免的罚款减免 |
+| 60504 | `ApiCodes.Fine.InvalidAmount`          | 罚款金额必须大于零   | 创建罚款时金额小于等于 0 |
+| 60505 | `ApiCodes.Fine.InvalidReason`          | 罚款原因不合法       | 罚款原因枚举解析失败     |
 
 ## 兼容性约定
 
 - 现有 `code` 不做语义变更。
 - 新增错误码只增不减，避免破坏客户端兼容性。
 - 推荐客户端按“`code` + `msg`”双维度处理，避免仅依赖文案。
+- 领域层状态机守卫统一抛出 `BusinessException`，不再出现被映射为 `ApiCodes.Common.InternalError` 的业务失败。

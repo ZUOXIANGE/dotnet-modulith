@@ -25,7 +25,7 @@ internal sealed class ObjectStorageService : IObjectStorageService
     {
         if (file.Length <= 0)
         {
-            throw new BusinessException("file is empty", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("file is empty", ApiCodes.Common.ValidationFailed);
         }
 
         await EnsureBucketExistsAsync(ct);
@@ -115,7 +115,7 @@ internal sealed class ObjectStorageService : IObjectStorageService
         }
         catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            throw new BusinessException("object not found", ApiCodes.Common.NotFound, StatusCodes.Status404NotFound);
+            throw new BusinessException("object not found", ApiCodes.Common.NotFound);
         }
     }
 
@@ -175,7 +175,7 @@ internal sealed class ObjectStorageService : IObjectStorageService
     {
         if (string.IsNullOrWhiteSpace(objectIdentifier))
         {
-            throw new BusinessException("object key is required", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("object key is required", ApiCodes.Common.ValidationFailed);
         }
 
         var trimmed = objectIdentifier.Trim();
@@ -193,7 +193,7 @@ internal sealed class ObjectStorageService : IObjectStorageService
 
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new BusinessException("object key is required", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("object key is required", ApiCodes.Common.ValidationFailed);
         }
 
         return path;

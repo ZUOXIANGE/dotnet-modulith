@@ -135,11 +135,11 @@ internal sealed class BookService : IBookService
     {
         var exists = await _dbContext.Books.AnyAsync(x => x.Isbn == input.Isbn, ct);
         if (exists)
-            throw new BusinessException("ISBN already exists", ApiCodes.Common.ValidationFailed, 400);
+            throw new BusinessException("ISBN already exists", ApiCodes.Book.IsbnAlreadyExists);
 
         var categoryExists = await _dbContext.Categories.AnyAsync(x => x.Id == input.CategoryId, ct);
         if (!categoryExists)
-            throw new BusinessException("category not found", ApiCodes.Common.NotFound, 404);
+            throw new BusinessException("category not found", ApiCodes.Book.CategoryNotFound);
 
         var coverImageUrl = string.Empty;
         if (input.CoverUploadId.HasValue)
@@ -190,19 +190,20 @@ internal sealed class BookService : IBookService
     public async Task<BookDetails> UpdateBookAsync(Guid id, UpdateBookInput input, CancellationToken ct)
     {
         var entity = await _dbContext.Books
+            .AsTracking()
             .Include(x => x.Category)
             .FirstOrDefaultAsync(x => x.Id == id, ct);
 
         if (entity is null)
-            throw new BusinessException("book not found", ApiCodes.Common.NotFound, 404);
+            throw new BusinessException("book not found", ApiCodes.Book.NotFound);
 
         var isbnConflict = await _dbContext.Books.AnyAsync(x => x.Isbn == input.Isbn && x.Id != id, ct);
         if (isbnConflict)
-            throw new BusinessException("ISBN already exists", ApiCodes.Common.ValidationFailed, 400);
+            throw new BusinessException("ISBN already exists", ApiCodes.Book.IsbnAlreadyExists);
 
         var categoryExists = await _dbContext.Categories.AnyAsync(x => x.Id == input.CategoryId, ct);
         if (!categoryExists)
-            throw new BusinessException("category not found", ApiCodes.Common.NotFound, 404);
+            throw new BusinessException("category not found", ApiCodes.Book.CategoryNotFound);
 
         var coverImageUrl = entity.CoverImageUrl;
         if (input.ClearCoverImage)
@@ -256,7 +257,7 @@ internal sealed class BookService : IBookService
     {
         var entity = await _dbContext.Books.AsTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (entity is null)
-            throw new BusinessException("book not found", ApiCodes.Common.NotFound, 404);
+            throw new BusinessException("book not found", ApiCodes.Book.NotFound);
 
         _dbContext.Books.Remove(entity);
         await _dbContext.SaveChangesAsync(ct);
@@ -266,7 +267,7 @@ internal sealed class BookService : IBookService
     {
         var entity = await _dbContext.Books.AsTracking().FirstOrDefaultAsync(x => x.Id == bookId, ct);
         if (entity is null)
-            throw new BusinessException("book not found", ApiCodes.Common.NotFound, 404);
+            throw new BusinessException("book not found", ApiCodes.Book.NotFound);
 
         entity.BorrowCopy(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -276,7 +277,7 @@ internal sealed class BookService : IBookService
     {
         var entity = await _dbContext.Books.AsTracking().FirstOrDefaultAsync(x => x.Id == bookId, ct);
         if (entity is null)
-            throw new BusinessException("book not found", ApiCodes.Common.NotFound, 404);
+            throw new BusinessException("book not found", ApiCodes.Book.NotFound);
 
         entity.ReturnCopy(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -292,5 +293,17 @@ internal sealed class BookService : IBookService
             .Where(x => idSet.Contains(x.Id))
             .Select(x => new { x.Id, x.Title })
             .ToDictionaryAsync(x => x.Id, x => x.Title, ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetBookIdsByKeywordAsync(string keyword, CancellationToken ct)
+    {
+        var kw = keyword.Trim();
+        if (kw.Length == 0)
+            return [];
+
+        return await _dbContext.Books
+            .Where(x => x.Title.Contains(kw) || x.Isbn.Contains(kw) || x.Author.Contains(kw))
+            .Select(x => x.Id)
+            .ToArrayAsync(ct);
     }
 }

@@ -1,3 +1,6 @@
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
+
 namespace DotNetModulith.Modules.Fines.Domain;
 
 public sealed class FineEntity
@@ -38,7 +41,7 @@ public sealed class FineEntity
     public void Pay(DateTimeOffset now)
     {
         if (Status != FineStatus.Unpaid)
-            throw new InvalidOperationException("Only unpaid fines can be paid");
+            throw new BusinessException("only unpaid fines can be paid", ApiCodes.Fine.InvalidStatusForPay);
 
         Status = FineStatus.Paid;
         PaidAt = now;
@@ -48,7 +51,7 @@ public sealed class FineEntity
     public void Waive(DateTimeOffset now)
     {
         if (Status != FineStatus.Unpaid)
-            throw new InvalidOperationException("Only unpaid fines can be waived");
+            throw new BusinessException("only unpaid fines can be waived", ApiCodes.Fine.InvalidStatusForWaive);
 
         Status = FineStatus.Waived;
         UpdatedAt = now;

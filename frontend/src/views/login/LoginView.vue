@@ -25,6 +25,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage, type FormInst, type FormRules } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -91,7 +92,7 @@ async function handleLogin() {
       message.success('登录成功')
       router.push('/dashboard')
     } else {
-      message.error(res.msg || '登录失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
       refreshCaptcha()
     }
   } catch {

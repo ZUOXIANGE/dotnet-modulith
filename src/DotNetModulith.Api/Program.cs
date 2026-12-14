@@ -68,14 +68,13 @@ builder.Services.AddOpenApi(options =>
         {
             Title = "DotNetModulith API",
             Version = "v1",
-            Description = "基于 ASP.NET Core 10 的模块化单体架构 API，借鉴 Spring Modulith 设计思想。受保护接口请在请求头中传递 Authorization: Bearer {token}"
+            Description = "基于 ASP.NET Core 11 的模块化单体架构 API，借鉴 Spring Modulith 设计思想。受保护接口请在请求头中传递 Authorization: Bearer {token}"
         };
 
         return Task.CompletedTask;
     });
 });
 
-builder.Services.AddProblemDetails();
 builder.Services
     .AddControllers()
     .AddApplicationPart(typeof(AuthController).Assembly)
@@ -244,6 +243,32 @@ app.UseExceptionHandler(errorApp =>
             ApiResponse.Failure(detailMsg, ApiCodes.Common.InternalError),
             context.RequestAborted);
     });
+});
+
+app.UseStatusCodePages(async statusCodeContext =>
+{
+    var context = statusCodeContext.HttpContext;
+
+    // 健康检查与存活探针需要保留真实 HTTP 状态码，供编排器判断
+    if (context.Response.HasStarted ||
+        context.Request.Path.StartsWithSegments("/health") ||
+        context.Request.Path.StartsWithSegments("/alive"))
+    {
+        return;
+    }
+
+    // 统一响应契约：框架层产生的 404 / 405 / 401 / 403 同样归一化为 HTTP 200 + 业务码
+    var (code, msg) = context.Response.StatusCode switch
+    {
+        StatusCodes.Status401Unauthorized => (ApiCodes.Common.Unauthorized, "unauthorized"),
+        StatusCodes.Status403Forbidden => (ApiCodes.Common.Forbidden, "forbidden"),
+        StatusCodes.Status404NotFound => (ApiCodes.Common.NotFound, "resource not found"),
+        StatusCodes.Status405MethodNotAllowed => (ApiCodes.Common.ValidationFailed, "method not allowed"),
+        _ => (ApiCodes.Common.InternalError, "internal server error")
+    };
+
+    context.Response.StatusCode = StatusCodes.Status200OK;
+    await context.Response.WriteAsJsonAsync(ApiResponse.Failure(msg, code), context.RequestAborted);
 });
 
 app.UseWhen(

@@ -20,10 +20,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\DotNetModulith.Abstractions\DotNetModulith.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\DotNetModulith.Modules.Books\DotNetModulith.Modules.Books.csproj" />
     <ProjectReference Include="..\..\src\DotNetModulith.Modules.Borrowing\DotNetModulith.Modules.Borrowing.csproj" />
     <ProjectReference Include="..\..\src\DotNetModulith.Modules.Fines\DotNetModulith.Modules.Fines.csproj" />
     <ProjectReference Include="..\..\src\DotNetModulith.Modules.Members\DotNetModulith.Modules.Members.csproj" />
     <ProjectReference Include="..\..\src\DotNetModulith.Modules.Notifications\DotNetModulith.Modules.Notifications.csproj" />
+    <ProjectReference Include="..\..\src\DotNetModulith.Modules.Reservation\DotNetModulith.Modules.Reservation.csproj" />
   </ItemGroup>
 </Project>

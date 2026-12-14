@@ -13,6 +13,16 @@ namespace DotNetModulith.Modules.Borrowing.Application.Jobs;
 
 public sealed class OverdueDetectionJob
 {
+    /// <summary>
+    /// TickerQ 函数名，同时作为 SeedCronTickers 的默认键
+    /// </summary>
+    public const string FunctionName = "Borrowing.OverdueDetection";
+
+    /// <summary>
+    /// 默认调度表达式（6 段含秒）：每 5 分钟整点触发
+    /// </summary>
+    public const string DefaultCronExpression = "0 */5 * * * *";
+
     private readonly BorrowingDbContext _dbContext;
     private readonly IBookService _bookService;
     private readonly IMemberService _memberService;
@@ -38,14 +48,15 @@ public sealed class OverdueDetectionJob
 
     /// <summary>
     /// 检测超期借阅记录。
-    /// 每 5 分钟运行一次。
+    /// 调度表达式由 JobHost 通过 SeedCronTickers 统一声明（每 5 分钟运行一次）。
     /// </summary>
-    [TickerFunction("Borrowing.OverdueDetection", cronExpression: "0 */5 * * * *")]
+    [TickerFunction(OverdueDetectionJob.FunctionName)]
     public async Task ExecuteAsync(TickerFunctionContext context, CancellationToken cancellationToken)
     {
         var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.Date);
 
         var overdueRecords = await _dbContext.BorrowingRecords
+            .AsTracking()
             .Where(x => x.Status == BorrowingStatus.Borrowed && x.DueDate < today)
             .OrderBy(x => x.DueDate)
             .Take(_options.BatchSize)

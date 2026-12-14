@@ -61,6 +61,7 @@
 import { ref, reactive, onMounted, h } from 'vue'
 import { useMessage, useDialog, type FormInst, type FormRules, type DataTableColumns, NButton, NSpace } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 import { usePermission } from '@/composables/usePermission'
 
 interface CategoryItem {
@@ -169,7 +170,7 @@ async function handleCreate() {
       resetForm()
       fetchCategories()
     } else {
-      message.error(res.msg || '新增失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -208,7 +209,7 @@ async function handleUpdate() {
       showEditDialog.value = false
       fetchCategories()
     } else {
-      message.error(res.msg || '更新失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -224,12 +225,16 @@ function handleDelete(row: CategoryItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.delete(`/categories/${row.id}`)
-      if (res.code === 200) {
-        message.success('删除成功')
-        fetchCategories()
-      } else {
-        message.error(res.msg || '删除失败')
+      try {
+        const res = await api.delete(`/categories/${row.id}`)
+        if (res.code === 200) {
+          message.success('删除成功')
+          fetchCategories()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })

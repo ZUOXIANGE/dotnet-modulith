@@ -1,3 +1,6 @@
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
+
 namespace DotNetModulith.Modules.Members.Domain;
 
 public sealed class MemberEntity
@@ -75,7 +78,7 @@ public sealed class MemberEntity
     public void IncrementBorrowCount(DateTimeOffset now)
     {
         if (CurrentBorrowCount >= MaxBorrowCount)
-            throw new InvalidOperationException("member has reached maximum borrow limit");
+            throw new BusinessException("member has reached maximum borrow limit", ApiCodes.Member.BorrowLimitReached);
 
         CurrentBorrowCount++;
         UpdatedAt = now;
@@ -84,7 +87,7 @@ public sealed class MemberEntity
     public void DecrementBorrowCount(DateTimeOffset now)
     {
         if (CurrentBorrowCount <= 0)
-            throw new InvalidOperationException("member has no borrowed books");
+            throw new BusinessException("member has no borrowed books", ApiCodes.Member.NoBorrowedBooks);
 
         CurrentBorrowCount--;
         UpdatedAt = now;
@@ -93,7 +96,7 @@ public sealed class MemberEntity
     public void Suspend(DateTimeOffset now)
     {
         if (Status == MemberStatus.Cancelled)
-            throw new InvalidOperationException("cannot suspend a cancelled member");
+            throw new BusinessException("cannot suspend a cancelled member", ApiCodes.Member.CannotSuspendCancelled);
 
         Status = MemberStatus.Suspended;
         UpdatedAt = now;
@@ -108,7 +111,7 @@ public sealed class MemberEntity
     public void Cancel(DateTimeOffset now)
     {
         if (CurrentBorrowCount > 0)
-            throw new InvalidOperationException("cannot cancel a member with borrowed books");
+            throw new BusinessException("cannot cancel a member with borrowed books", ApiCodes.Member.CannotCancelWithBorrowedBooks);
 
         Status = MemberStatus.Cancelled;
         UpdatedAt = now;

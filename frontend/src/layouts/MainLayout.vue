@@ -99,7 +99,8 @@ import { useAuthStore } from '@/stores/auth'
 import { usePermission } from '@/composables/usePermission'
 import { useAvatarUrl } from '@/composables/useAvatarUrl'
 import type { MenuOption } from 'naive-ui'
-import { api, getCurrentUser, setCurrentAvatar, uploadWithRetry } from '@/utils/api'
+import { api, getCurrentUser, logoutSession, setCurrentAvatar, uploadWithRetry } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 
 const router = useRouter()
 const route = useRoute()
@@ -202,15 +203,24 @@ function handleMenuUpdate(key: string) {
   router.push(`/${key}`)
 }
 
-function handleUserDropdown(key: string) {
+async function handleUserDropdown(key: string) {
   if (key === 'logout') {
-    authStore.logout()
-    router.push('/login')
+    await handleLogout()
   } else if (key === 'changeAvatar') {
     avatarInputRef.value?.click()
   } else if (key === 'changePassword') {
     showChangePassword.value = true
   }
+}
+
+/**
+ * 退出登录
+ * 先通知后端吊销 Redis 会话，再清理本地登录态
+ */
+async function handleLogout() {
+  await logoutSession()
+  authStore.clearSession()
+  router.push('/login')
 }
 
 const showChangePassword = ref(false)
@@ -257,10 +267,11 @@ async function handleChangePassword() {
       passwordForm.currentPassword = ''
       passwordForm.newPassword = ''
       passwordForm.confirmPassword = ''
-      authStore.logout()
+      await logoutSession()
+      authStore.clearSession()
       router.push('/login')
     } else {
-      message.error(res.msg || '修改失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -320,7 +331,7 @@ async function hydrateCurrentUser() {
       authStore.setUser(user)
     }
   } catch {
-    authStore.logout()
+    authStore.clearSession()
     router.push('/login')
   }
 }

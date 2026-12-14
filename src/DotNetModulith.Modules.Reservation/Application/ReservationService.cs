@@ -27,10 +27,7 @@ internal sealed class ReservationService : IReservationService
 
     public async Task<ReservationListItem[]> GetReservationsAsync(string? keyword, string? status, int page, int pageSize, CancellationToken ct)
     {
-        var query = _dbContext.Reservations.AsQueryable();
-
-        if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<ReservationStatus>(status, true, out var reservationStatus))
-            query = query.Where(x => x.Status == reservationStatus);
+        var query = await BuildQueryAsync(keyword, status, ct);
 
         var items = await query
             .OrderByDescending(x => x.CreatedAt)
@@ -70,12 +67,30 @@ internal sealed class ReservationService : IReservationService
 
     public async Task<int> GetReservationsCountAsync(string? keyword, string? status, CancellationToken ct)
     {
+        var query = await BuildQueryAsync(keyword, status, ct);
+        return await query.CountAsync(ct);
+    }
+
+    /// <summary>
+    /// 组合状态过滤与关键字过滤。关键字跨模块匹配图书与会员，因此先解析 ID 集合再做 IN 过滤
+    /// </summary>
+    private async Task<IQueryable<ReservationEntity>> BuildQueryAsync(string? keyword, string? status, CancellationToken ct)
+    {
         var query = _dbContext.Reservations.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<ReservationStatus>(status, true, out var reservationStatus))
             query = query.Where(x => x.Status == reservationStatus);
 
-        return await query.CountAsync(ct);
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var kw = keyword.Trim();
+            Guid[] bookIds = [.. await _bookService.GetBookIdsByKeywordAsync(kw, ct)];
+            Guid[] memberIds = [.. await _memberService.GetMemberIdsByKeywordAsync(kw, ct)];
+
+            query = query.Where(x => bookIds.Contains(x.BookId) || memberIds.Contains(x.MemberId));
+        }
+
+        return query;
     }
 
     public async Task<ReservationDetails?> GetReservationByIdAsync(Guid id, CancellationToken ct)
@@ -188,19 +203,19 @@ internal sealed class ReservationService : IReservationService
     {
         var book = await _bookService.GetBookByIdAsync(input.BookId, ct);
         if (book is null)
-            throw new BusinessException("book not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("book not found", ApiCodes.Book.NotFound);
 
         var member = await _memberService.GetMemberByIdAsync(input.MemberId, ct);
         if (member is null)
-            throw new BusinessException("member not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("member not found", ApiCodes.Member.NotFound);
 
         if (member.Status != "Active")
-            throw new BusinessException("member is not active", ApiCodes.Common.ValidationFailed);
+            throw new BusinessException("member is not active", ApiCodes.Member.NotActive);
 
         var existingPending = await _dbContext.Reservations
             .AnyAsync(x => x.BookId == input.BookId && x.MemberId == input.MemberId && x.Status == ReservationStatus.Pending, ct);
         if (existingPending)
-            throw new BusinessException("member already has a pending reservation for this book", ApiCodes.Common.ValidationFailed);
+            throw new BusinessException("member already has a pending reservation for this book", ApiCodes.Reservation.DuplicatePendingReservation);
 
         var maxQueue = await _dbContext.Reservations
             .Where(x => x.BookId == input.BookId && x.Status == ReservationStatus.Pending)
@@ -218,14 +233,15 @@ internal sealed class ReservationService : IReservationService
         await _dbContext.SaveChangesAsync(ct);
 
         await _capPublisher.PublishAsync(
-            nameof(ReservationAvailableIntegrationEvent),
-            new ReservationAvailableIntegrationEvent(
+            nameof(ReservationCreatedIntegrationEvent),
+            new ReservationCreatedIntegrationEvent(
                 entity.Id,
                 entity.BookId,
                 book.Title,
                 entity.MemberId,
                 member.Name,
-                entity.ExpiryDate),
+                entity.ExpiryDate,
+                entity.QueuePosition),
             cancellationToken: ct);
 
         transaction.Commit();
@@ -248,7 +264,7 @@ internal sealed class ReservationService : IReservationService
     {
         var entity = await _dbContext.Reservations.AsTracking().FirstOrDefaultAsync(x => x.Id == reservationId, ct);
         if (entity is null)
-            throw new BusinessException("reservation not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("reservation not found", ApiCodes.Reservation.NotFound);
 
         entity.Cancel(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);
@@ -266,10 +282,27 @@ internal sealed class ReservationService : IReservationService
             return null;
 
         next.Fulfill(DateTimeOffset.UtcNow);
-        await _dbContext.SaveChangesAsync(ct);
 
         var book = await _bookService.GetBookByIdAsync(bookId, ct);
         var member = await _memberService.GetMemberByIdAsync(next.MemberId, ct);
+
+        using var transaction = _dbContext.Database.BeginTransaction(_capPublisher, autoCommit: false);
+
+        await _dbContext.SaveChangesAsync(ct);
+
+        // 预约被满足即意味着图书已可为该会员保留，此时才发布「可取」事件
+        await _capPublisher.PublishAsync(
+            nameof(ReservationAvailableIntegrationEvent),
+            new ReservationAvailableIntegrationEvent(
+                next.Id,
+                next.BookId,
+                book?.Title ?? string.Empty,
+                next.MemberId,
+                member?.Name ?? string.Empty,
+                next.ExpiryDate),
+            cancellationToken: ct);
+
+        transaction.Commit();
 
         return new ReservationDetails(
             next.Id,

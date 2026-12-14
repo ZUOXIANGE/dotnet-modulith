@@ -1,4 +1,5 @@
 using DotNetModulith.Abstractions.Results;
+using DotNetModulith.Modules.Users.Api.Contracts.Responses;
 using DotNetModulith.Modules.Users.Application;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -30,8 +31,3 @@ public sealed class CaptchaController : ControllerBase
         return ApiResponse.Success(new CaptchaResponse(result.CaptchaId, result.SvgContent));
     }
 }
-
-/// <summary>
-/// 验证码响应
-/// </summary>
-public sealed record CaptchaResponse(string CaptchaId, string SvgContent);

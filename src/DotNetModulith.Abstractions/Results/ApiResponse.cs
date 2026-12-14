@@ -3,7 +3,7 @@ namespace DotNetModulith.Abstractions.Results;
 /// <summary>
 /// 统一 API 返回结构
 /// </summary>
-public sealed record ApiResponse<T>(string Msg, int Code, T? Data);
+public sealed record ApiResponse<T>(string Msg, int Code, T? Data) : IApiResponse;
 
 public static class ApiResponse
 {

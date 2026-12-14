@@ -17,6 +17,8 @@ public static class JobHostApplicationExtensions
                 var exception = exceptionHandlerFeature?.Error;
 
                 context.Response.StatusCode = StatusCodes.Status200OK;
+                context.Response.Headers[ApiHeaderNames.BizCode] =
+                    ApiHeaderNames.FormatBizCode(ApiCodes.Common.InternalError);
                 await context.Response.WriteAsJsonAsync(
                     ApiResponse.Failure("internal server error", ApiCodes.Common.InternalError),
                     context.RequestAborted);

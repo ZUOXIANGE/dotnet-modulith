@@ -37,6 +37,37 @@ public class ApiResponseTests
     }
 
     [Fact]
+    public void ApiResponse_ShouldExposeNonGenericContract()
+    {
+        IApiResponse response = ApiResponse.Failure("book not found", ApiCodes.Book.NotFound);
+
+        response.Code.Should().Be(ApiCodes.Book.NotFound);
+        response.Msg.Should().Be("book not found");
+    }
+
+    [Theory]
+    [InlineData("ar-SA")]
+    [InlineData("th-TH")]
+    [InlineData("fa-IR")]
+    public void FormatBizCode_ShouldUseInvariantCulture(string cultureName)
+    {
+        // 响应头必须是 ASCII 数字，否则网关与日志系统解析会失败
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture =
+                System.Globalization.CultureInfo.GetCultureInfo(cultureName);
+
+            ApiHeaderNames.FormatBizCode(ApiCodes.Fine.InvalidStatusForPay).Should().Be("60502");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Fact]
     public void BusinessException_ShouldDefaultToValidationFailedCode()
     {
         var exception = new BusinessException("invalid input");

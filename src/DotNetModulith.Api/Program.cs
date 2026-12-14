@@ -1,6 +1,8 @@
 using DotNetModulith.Abstractions.Exceptions;
 using DotNetModulith.Abstractions.Results;
+using DotNetModulith.Api.Filters;
 using DotNetModulith.Api.HealthChecks;
+using DotNetModulith.Api.Infrastructure;
 using DotNetModulith.Modules.Books;
 using DotNetModulith.Modules.Books.Api.Controllers;
 using DotNetModulith.Modules.Borrowing;
@@ -76,7 +78,7 @@ builder.Services.AddOpenApi(options =>
 });
 
 builder.Services
-    .AddControllers()
+    .AddControllers(options => options.Filters.Add<BizCodeHeaderFilter>())
     .AddApplicationPart(typeof(AuthController).Assembly)
     .AddApplicationPart(typeof(StorageController).Assembly)
     .AddApplicationPart(typeof(BooksController).Assembly)
@@ -214,8 +216,8 @@ app.UseExceptionHandler(errorApp =>
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         if (exception is null)
         {
-            context.Response.StatusCode = StatusCodes.Status200OK;
-            await context.Response.WriteAsJsonAsync(
+            await ApiResponseWriter.WriteAsync(
+                context,
                 ApiResponse.Failure("internal server error", ApiCodes.Common.InternalError),
                 context.RequestAborted);
             return;
@@ -223,8 +225,8 @@ app.UseExceptionHandler(errorApp =>
 
         if (exception is BusinessException businessException)
         {
-            context.Response.StatusCode = StatusCodes.Status200OK;
-            await context.Response.WriteAsJsonAsync(
+            await ApiResponseWriter.WriteAsync(
+                context,
                 ApiResponse.Failure(
                     businessException.Message,
                     businessException.Code,
@@ -238,8 +240,8 @@ app.UseExceptionHandler(errorApp =>
             ? FlattenException(exception)
             : "internal server error";
 
-        context.Response.StatusCode = StatusCodes.Status200OK;
-        await context.Response.WriteAsJsonAsync(
+        await ApiResponseWriter.WriteAsync(
+            context,
             ApiResponse.Failure(detailMsg, ApiCodes.Common.InternalError),
             context.RequestAborted);
     });
@@ -267,8 +269,7 @@ app.UseStatusCodePages(async statusCodeContext =>
         _ => (ApiCodes.Common.InternalError, "internal server error")
     };
 
-    context.Response.StatusCode = StatusCodes.Status200OK;
-    await context.Response.WriteAsJsonAsync(ApiResponse.Failure(msg, code), context.RequestAborted);
+    await ApiResponseWriter.WriteAsync(context, ApiResponse.Failure(msg, code), context.RequestAborted);
 });
 
 app.UseWhen(

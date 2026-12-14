@@ -25,6 +25,8 @@ internal static class JwtBearerEventsFactory
         {
             context.HandleResponse();
             context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.Headers[ApiHeaderNames.BizCode] =
+                ApiHeaderNames.FormatBizCode(ApiCodes.Common.Unauthorized);
             await context.Response.WriteAsJsonAsync(
                 ApiResponse.Failure("unauthorized", ApiCodes.Common.Unauthorized),
                 context.HttpContext.RequestAborted);
@@ -32,6 +34,8 @@ internal static class JwtBearerEventsFactory
         OnForbidden = async context =>
         {
             context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.Headers[ApiHeaderNames.BizCode] =
+                ApiHeaderNames.FormatBizCode(ApiCodes.Common.Forbidden);
             await context.Response.WriteAsJsonAsync(
                 ApiResponse.Failure("forbidden", ApiCodes.Common.Forbidden),
                 context.HttpContext.RequestAborted);

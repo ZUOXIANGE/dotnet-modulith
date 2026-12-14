@@ -74,6 +74,7 @@ IMPORTANT: 对任何 .NET 工作，优先采用检索式推理而非预训练知
 | 领域      | 约定                                                         |
 | --------- | ------------------------------------------------------------ |
 | 响应格式  | `ApiResponse<T>`，统一 HTTP 200，`code` 区分业务结果         |
+| 响应头    | 业务码同步写入 `X-Biz-Code`，与 body `code` 严格一致（`ApiHeaderNames`）；新增响应出口必须一并写入 |
 | 错误码    | `ApiCodes.Common/Auth/User/Book/Member/Borrowing/Reservation/Fine` 分层常量 |
 | 实体命名  | 数据库实体统一 `*Entity` 后缀                                |
 | 请求/响应 | `*Request` / `*Response`                                     |
@@ -105,8 +106,9 @@ IMPORTANT: 对任何 .NET 工作，优先采用检索式推理而非预训练知
 - 模块在 `*ServiceCollectionExtensions` 中注册 `services.AddScoped<IXxxService, XxxService>()`
 - 调用模块添加项目引用指向被调用模块，构造函数注入接口
 - 业务失败抛 `BusinessException` 并携带领域业务码
-- **架构测试强制执行**：模块不得引用其他模块的 `Domain` / `Infrastructure`，
-  `Notifications` 与 `Users` 模块不得引用任何其他模块
+- **架构测试强制执行**：模块不得引用其他模块的 `Domain` / `Infrastructure`；
+  `Notifications` 不引用任何其他模块；`Users` 仅允许引用 `Storage` 的公开接口（头像上传/读取）；
+  `Reports` 的跨模块 DbContext 读取已登记为显式豁免，清偿后必须删除（见 `KnownBoundaryExceptions`）
 
 现有公开接口：`IBookService`、`IMemberService`（`Application` 命名空间）、
 `IStorageUploadSessionService`、`IStorageReadService`（`Api` 命名空间）。
@@ -117,7 +119,7 @@ IMPORTANT: 对任何 .NET 工作，优先采用检索式推理而非预训练知
 | 项目                   | 框架                                          | 覆盖范围                                       |
 | ---------------------- | --------------------------------------------- | ---------------------------------------------- |
 | UnitTests              | xunit.v3 + FluentAssertions                   | 领域实体状态机、统一响应契约、集成事件         |
-| ArchitectureTests      | xunit.v3 + ArchUnitNET（`.xUnitV3` 变体）     | 模块边界、DDD 分层依赖方向、模块注册与依赖图   |
+| ArchitectureTests      | xunit.v3 + ArchUnitNET（`.xUnitV3` 变体）     | 模块边界、DDD 分层、命名与结构约定、模块图      |
 | IntegrationTests       | xunit.v3 + Testcontainers + WebApplicationFactory | HTTP 契约、业务规则、CAP 消息闭环          |
 
 - 测试运行器：`global.json` 中 `test.runner = Microsoft.Testing.Platform`，

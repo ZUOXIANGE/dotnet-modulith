@@ -71,6 +71,9 @@ Infrastructure/
 ```
 
 - 所有接口（成功/失败）统一返回 `HTTP 200`，业务结果依赖 `code`。
+- 业务码同时写入响应头 `X-Biz-Code`，与响应体 `code` 严格一致（`ApiHeaderNames`）。
+  新增任何直接写响应的出口（异常中间件、状态码归一化、认证质询等）必须一并写入该头，
+  并由 `ResponseEnvelopeTests` 覆盖。
 - 业务异常统一抛出 `BusinessException`，由全局异常处理中间件转换为 `ApiResponse`。
 - 错误码仅在 `ApiCodes` 中定义并按分层管理：
   - `ApiCodes.Common`
@@ -173,7 +176,9 @@ npm run test:e2e
 - 跨模块同步调用只能引用目标模块的 `Api` 命名空间
 - 禁止直接引用其他模块的 `Application`、`Domain`、`Infrastructure` 命名空间
 - 公开 API 接口的实现类必须标记 `internal sealed`
-- 架构测试强制执行上述约束（`DotNetModulith.ArchitectureTests.ModuleBoundaryTests`）
+- 架构测试强制执行上述约束（`ModuleBoundaryTests` / `LayeringTests` / `ConventionTests` / `ModuleGraphTests`）
+- 确实需要保留的边界耦合必须登记到 `ModuleBoundaryTests.KnownBoundaryExceptions` 并写明原因与清除条件，
+  不得通过放宽规则或删除断言绕过
 
 ## 14. 文档维护要求
 

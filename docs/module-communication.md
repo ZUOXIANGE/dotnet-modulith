@@ -233,23 +233,44 @@ internal sealed class BorrowingService : IBorrowingService
 
 ## 3. 架构测试强制执行
 
-架构测试通过 ArchUnitNET 强制执行模块边界与分层依赖方向。
+架构测试通过 ArchUnitNET 强制执行模块边界与分层依赖方向。**注意匹配语义**：
+`ResideInNamespace` 只做精确匹配，前缀与正则必须分别使用 `ResideInNamespaceOrBelow`
+与 `ResideInNamespaceMatching`；写错的模式会命中 0 个类型让规则静默失效，
+因此每条规则都先经 `ArchTest.EnsureMatches` 断言选择器非空。
 
-### 3.1 现有规则
+### 3.1 规则清单
 
-| 测试 | 检查内容 |
-|------|---------|
-| `NotificationsModule_ShouldNotReferenceOtherModules` | Notifications 不引用其他模块 |
-| `UsersModule_ShouldNotReferenceOtherModules` | Users 不引用其他模块 |
-| `DomainLayer_ShouldNotReferenceApplicationLayer` | Domain 不依赖 Application（DDD 规则） |
-| `DomainLayer_ShouldNotReferenceInfrastructureLayer` | Domain 不依赖 Infrastructure（DDD 规则） |
-| `ApplicationLayer_ShouldNotReferenceApiLayer` | Application 不依赖 Api（分层隔离） |
-| `InfrastructureLayer_ShouldNotReferenceApiLayer` | Infrastructure 不依赖 Api |
+| 测试类 | 规则 | 检查内容 |
+|--------|------|---------|
+| `ModuleBoundaryTests` | `Module_ShouldNotDependOnOtherModulesDomain`（×9） | 任何模块不引用其他模块的 `Domain` |
+| `ModuleBoundaryTests` | `Module_ShouldNotDependOnOtherModulesInfrastructure`（×9） | 任何模块不引用其他模块的 `Infrastructure`（DbContext/仓储） |
+| `ModuleBoundaryTests` | `Module_ShouldNotDependOnHostAssemblies`（×9） | 模块不引用 Api/AppHost/JobHost/MigrationService/ServiceDefaults |
+| `ModuleBoundaryTests` | `NotificationsModule_ShouldNotDependOnAnyOtherModule` | Notifications 零业务模块依赖 |
+| `ModuleBoundaryTests` | `UsersModule_ShouldOnlyDependOnStorageModule` | Users 只允许依赖 Storage |
+| `LayeringTests` | `Domain_ShouldNotDependOn{Application,Infrastructure,Api,ModulithCore}` | DDD 依赖方向 |
+| `LayeringTests` | `Domain_ShouldNotDependOnPersistenceOrMessagingPackages` | Domain 不碰 EF Core / CAP / TickerQ / FusionCache |
+| `LayeringTests` | `Application_/Infrastructure_ShouldNotDependOnApiContracts` | 传输契约不回流到应用层与基础设施层 |
+| `LayeringTests` | `ApiLayer_ShouldNotDependOnInfrastructure` | 控制器不直接触达 DbContext |
+| `LayeringTests` | `Abstractions_ShouldNotDependOnModulesOrCore`、`ModulithCore_ShouldNotDependOnModules` | 共享内核与模块化内核的单向依赖 |
+| `ConventionTests` | 实体/仓储/控制器/契约/映射器/事件/订阅者/模块元数据 | 命名与目录约定 |
+| `ModuleGraphTests` | 真实模块图 | 无环、拓扑序、事件声明与 `[CapSubscribe]` 对齐、`IModule.Dependencies` 与程序集引用一致 |
 
 > Domain 层允许依赖 `DotNetModulith.Abstractions`（共享内核），
 > 例如领域实体状态机守卫抛出的 `BusinessException` 与 `ApiCodes`。
 
-### 3.2 运行架构测试
+### 3.2 豁免清单
+
+`ModuleBoundaryTests.KnownBoundaryExceptions` 是唯一的例外入口，条目必须写明原因与清除条件：
+
+- `KnownBoundaryExceptions_ShouldStillBeViolated` 会反向校验：代码修好后清单项必须删除，否则测试失败
+- `KnownBoundaryExceptions_ShouldOnlyNameExistingModules` 防止模块改名后清单失真
+
+当前唯一登记项是 `Reports` 直接读取 Books/Borrowing/Fines/Members 的 DbContext 与状态枚举。
+清偿路径：各模块在公开命名空间暴露只读查询接口（如 `IBorrowingReportQuery`、`IBookLookup`、
+`IMemberLookup`、`IFineReportQuery`），由模块内部完成状态过滤与投影，
+`ReportService` 改为组合调用并移除对应清单项。
+
+### 3.3 运行架构测试
 
 ```bash
 dotnet test --project tests/DotNetModulith.ArchitectureTests

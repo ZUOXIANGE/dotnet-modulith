@@ -21,7 +21,14 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DotNetModulith.Abstractions\DotNetModulith.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\DotNetModulith.ModulithCore\DotNetModulith.ModulithCore.csproj" />
+    <ProjectReference Include="..\..\src\DotNetModulith.Modules.Books\DotNetModulith.Modules.Books.csproj" />
+    <ProjectReference Include="..\..\src\DotNetModulith.Modules.Borrowing\DotNetModulith.Modules.Borrowing.csproj" />
+    <ProjectReference Include="..\..\src\DotNetModulith.Modules.Fines\DotNetModulith.Modules.Fines.csproj" />
+    <ProjectReference Include="..\..\src\DotNetModulith.Modules.Members\DotNetModulith.Modules.Members.csproj" />
     <ProjectReference Include="..\..\src\DotNetModulith.Modules.Notifications\DotNetModulith.Modules.Notifications.csproj" />
+    <ProjectReference Include="..\..\src\DotNetModulith.Modules.Reports\DotNetModulith.Modules.Reports.csproj" />
+    <ProjectReference Include="..\..\src\DotNetModulith.Modules.Reservation\DotNetModulith.Modules.Reservation.csproj" />
+    <ProjectReference Include="..\..\src\DotNetModulith.Modules.Storage\DotNetModulith.Modules.Storage.csproj" />
     <ProjectReference Include="..\..\src\DotNetModulith.Modules.Users\DotNetModulith.Modules.Users.csproj" />
   </ItemGroup>
 </Project>

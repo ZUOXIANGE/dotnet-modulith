@@ -18,6 +18,28 @@
 - `code`：业务码（见下文）
 - `data`：业务数据或错误详情
 
+### 响应头 `X-Biz-Code`
+
+每个统一响应都会在同名响应头中回写业务码，值与响应体的 `code` 严格一致：
+
+```
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+X-Biz-Code: 60502
+
+{"msg":"罚款未缴清，无法结清","code":60502,"data":null}
+```
+
+用途：网关、边车、日志采集等中间层无需反序列化响应体即可按业务码做路由、重试或告警分级。
+名称常量见 `ApiHeaderNames.BizCode`，注入点共三处（MVC 结果过滤器、异常处理中间件、
+状态码归一化中间件），因此正常返回、`BusinessException`、框架层 404/405/401/403 都会带上该头。
+
+注意：
+
+- 该头只描述业务结果，**不参与** HTTP 状态码语义；HTTP 状态码仍恒为 200
+- 若启用浏览器跨域（CORS），需在 `WithExposedHeaders` 中暴露 `X-Biz-Code` 才能被前端 JS 读取
+- 文件下载类响应（如 `GET /api/storage/objects/{key}`）返回二进制流而非统一响应体，不带该头
+
 > 框架层产生的状态码同样归一化：未匹配路由返回 `ApiCodes.Common.NotFound`，
 > 方法不允许返回 `ApiCodes.Common.ValidationFailed`，未认证/无权限分别返回
 > `ApiCodes.Common.Unauthorized` / `ApiCodes.Common.Forbidden`，HTTP 状态码一律为 200。

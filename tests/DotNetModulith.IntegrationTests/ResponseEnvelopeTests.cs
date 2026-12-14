@@ -8,7 +8,7 @@ namespace DotNetModulith.IntegrationTests;
 
 /// <summary>
 /// 统一响应契约测试：框架层产生的状态码必须归一化为 HTTP 200 + 业务码，
-/// 健康检查端点则保留真实状态码供编排器判断。
+/// 且响应头 X-Biz-Code 必须与响应体 code 一致；健康检查端点则保留真实状态码供编排器判断。
 /// </summary>
 [Collection("Api collection")]
 public sealed class ResponseEnvelopeTests : IClassFixture<ApiWebApplicationFactory>
@@ -62,6 +62,21 @@ public sealed class ResponseEnvelopeTests : IClassFixture<ApiWebApplicationFacto
         var body = await ApiTestClient.ReadJsonAsync(response, ct);
         ApiTestClient.CodeOf(body).Should().Be(ApiCodes.Common.ValidationFailed);
         body["data"]!["errors"].Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task SuccessfulResponse_ShouldCarrySuccessBizCodeHeader()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = await ApiTestClient.CreateAdminClientAsync(_factory, ct);
+
+        var response = await client.GetAsync("/api/books", ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        ApiTestClient.AssertBizCodeHeader(response, ApiCodes.Common.Success);
+
+        var body = await ApiTestClient.ReadJsonAsync(response, ct);
+        ApiTestClient.CodeOf(body).Should().Be(ApiCodes.Common.Success);
     }
 
     [Fact]

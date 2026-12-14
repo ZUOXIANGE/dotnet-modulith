@@ -195,6 +195,8 @@ npm run build       # 类型检查 + 生产构建
 - 请求 DTO 使用 `DataAnnotations`（`[Required]`、`[StringLength]`、`[Range]` 等）
 - 模型校验失败统一转换为 `ApiResponse.Failure("validation failed", ApiCodes.Common.ValidationFailed, ...)`
 - 业务异常通过 `BusinessException` 抛出并由全局异常处理中间件统一转换
+- 业务码同步写入响应头 `X-Biz-Code`，值与响应体 `code` 完全一致；网关、边车与应用日志
+  可在不解析响应体的前提下判定业务结果（文件下载类响应不适用）
 
 ## 认证鉴权
 

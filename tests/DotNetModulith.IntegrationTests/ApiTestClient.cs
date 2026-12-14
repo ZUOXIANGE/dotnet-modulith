@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -58,7 +59,26 @@ internal static class ApiTestClient
     {
         var body = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
         body.Should().NotBeNull();
+
+        // 所有统一响应都必须带 X-Biz-Code，且与响应体 code 完全一致，否则网关判定会与业务结果背离
+        AssertBizCodeHeader(response, CodeOf(body!));
+
         return body!;
+    }
+
+    /// <summary>
+    /// 断言业务码响应头存在且与响应体一致
+    /// </summary>
+    /// <param name="response">HTTP 响应</param>
+    /// <param name="expectedCode">响应体中的业务码</param>
+    public static void AssertBizCodeHeader(HttpResponseMessage response, int expectedCode)
+    {
+        response.Headers.TryGetValues(ApiHeaderNames.BizCode, out var values).Should().BeTrue(
+            $"响应必须携带 {ApiHeaderNames.BizCode} 头，供网关在不解析响应体的情况下判定业务结果");
+
+        values!.Single().Should().Be(
+            expectedCode.ToString(CultureInfo.InvariantCulture),
+            $"响应头 {ApiHeaderNames.BizCode} 必须与响应体 code 完全一致");
     }
 
     public static int CodeOf(JsonObject body) => body["code"]!.GetValue<int>();

@@ -1,3 +1,6 @@
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
+
 namespace DotNetModulith.Modules.Borrowing.Domain;
 
 public sealed class BorrowingRecordEntity
@@ -42,20 +45,23 @@ public sealed class BorrowingRecordEntity
     public void Return(DateOnly returnDate, DateTimeOffset now)
     {
         if (Status != BorrowingStatus.Borrowed && Status != BorrowingStatus.Overdue)
-            throw new InvalidOperationException("Only borrowed or overdue records can be returned");
+            throw new BusinessException("only borrowed or overdue records can be returned", ApiCodes.Borrowing.InvalidStatusForReturn);
 
         ReturnDate = returnDate;
         Status = BorrowingStatus.Returned;
         UpdatedAt = now;
     }
 
-    public void Renew(DateOnly newDueDate, DateTimeOffset now)
+    /// <summary>
+    /// 续借。最大续借次数由调用方从配置传入，避免领域层硬编码业务策略
+    /// </summary>
+    public void Renew(DateOnly newDueDate, int maxRenewalCount, DateTimeOffset now)
     {
         if (Status != BorrowingStatus.Borrowed && Status != BorrowingStatus.Overdue)
-            throw new InvalidOperationException("Only borrowed or overdue records can be renewed");
+            throw new BusinessException("only borrowed or overdue records can be renewed", ApiCodes.Borrowing.InvalidStatusForRenew);
 
-        if (RenewalCount >= 3)
-            throw new InvalidOperationException("Maximum renewal count reached");
+        if (RenewalCount >= maxRenewalCount)
+            throw new BusinessException("maximum renewal count reached", ApiCodes.Borrowing.MaxRenewalReached);
 
         RenewalCount++;
         DueDate = newDueDate;
@@ -66,7 +72,7 @@ public sealed class BorrowingRecordEntity
     public void MarkLost(DateTimeOffset now)
     {
         if (Status != BorrowingStatus.Borrowed && Status != BorrowingStatus.Overdue)
-            throw new InvalidOperationException("Only borrowed or overdue records can be marked as lost");
+            throw new BusinessException("only borrowed or overdue records can be marked as lost", ApiCodes.Borrowing.InvalidStatusForMarkLost);
 
         Status = BorrowingStatus.Lost;
         UpdatedAt = now;

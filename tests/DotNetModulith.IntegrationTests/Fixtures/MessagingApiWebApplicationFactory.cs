@@ -27,6 +27,14 @@ public sealed class MessagingApiWebApplicationFactory : TestWebApplicationFactor
         });
     }
 
+    /// <summary>
+    /// CAP 消费组队列名，与各模块订阅者声明的 Group 及 Cap:Version 对应
+    /// </summary>
+    private static readonly string[] ConsumerQueues =
+        ["fines.v1", "notifications.v1", "reservation.v1", "reports.v1"];
+
+    private static readonly TimeSpan ReadinessTimeout = TimeSpan.FromSeconds(60);
+
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
@@ -34,6 +42,17 @@ public sealed class MessagingApiWebApplicationFactory : TestWebApplicationFactor
 
         _runtimeEnvironmentVariables = MessagingTestRuntimeConfiguration.Create(ConnectionString, _rabbitMqFixture);
         _runtimeEnvironmentVariables.Apply();
+    }
+
+    /// <summary>
+    /// 启动宿主并等待全部 CAP 消费队列完成绑定与消费注册
+    /// 消息在队列绑定前发布会被 topic exchange 静默丢弃，测试必须在发布前调用本方法
+    /// </summary>
+    /// <param name="ct">取消令牌</param>
+    public async Task EnsureMessagingReadyAsync(CancellationToken ct)
+    {
+        _ = Services;
+        await _rabbitMqFixture.WaitForConsumerQueuesAsync(ConsumerQueues, ReadinessTimeout, ct);
     }
 
     public async Task ResetDatabaseAsync()

@@ -44,7 +44,7 @@ public sealed class MembersController : ControllerBase
     {
         var member = await _memberService.GetMemberByIdAsync(memberId, ct);
         if (member is null)
-            return ApiResponse.Failure<MemberDetailsResponse>("member not found", ApiCodes.Common.NotFound);
+            return ApiResponse.Failure<MemberDetailsResponse>("member not found", ApiCodes.Member.NotFound);
 
         return ApiResponse.Success(member.ToResponse());
     }

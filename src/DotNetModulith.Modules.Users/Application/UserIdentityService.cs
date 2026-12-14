@@ -47,8 +47,7 @@ internal sealed class UserIdentityService : IUserIdentityService
         {
             throw new BusinessException(
                 "invalid captcha",
-                ApiCodes.Auth.CaptchaInvalid,
-                StatusCodes.Status400BadRequest);
+                ApiCodes.Auth.CaptchaInvalid);
         }
 
         var normalizedUserName = NormalizeUserName(input.UserName);
@@ -63,16 +62,14 @@ internal sealed class UserIdentityService : IUserIdentityService
         {
             throw new BusinessException(
                 "invalid username or password",
-                ApiCodes.Auth.InvalidCredentials,
-                StatusCodes.Status401Unauthorized);
+                ApiCodes.Auth.InvalidCredentials);
         }
 
         if (!user.IsActive)
         {
             throw new BusinessException(
                 "user account is disabled",
-                ApiCodes.Auth.UserDisabled,
-                StatusCodes.Status403Forbidden);
+                ApiCodes.Auth.UserDisabled);
         }
 
         var verificationResult = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, input.Password);
@@ -80,8 +77,7 @@ internal sealed class UserIdentityService : IUserIdentityService
         {
             throw new BusinessException(
                 "invalid username or password",
-                ApiCodes.Auth.InvalidCredentials,
-                StatusCodes.Status401Unauthorized);
+                ApiCodes.Auth.InvalidCredentials);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -122,16 +118,14 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         var verificationResult = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, currentPassword);
         if (verificationResult == PasswordVerificationResult.Failed)
         {
             throw new BusinessException(
                 "current password is invalid",
-                ApiCodes.User.InvalidCurrentPassword,
-                StatusCodes.Status400BadRequest);
+                ApiCodes.User.InvalidCurrentPassword);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -147,8 +141,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         var avatar = await _storageUploadSessionService.ConsumeUploadSessionAsync(
             userId,
@@ -169,8 +162,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         if (string.IsNullOrWhiteSpace(user.AvatarUrl))
         {
@@ -213,16 +205,14 @@ internal sealed class UserIdentityService : IUserIdentityService
         {
             throw new BusinessException(
                 "username already exists",
-                ApiCodes.User.UserNameAlreadyExists,
-                StatusCodes.Status409Conflict);
+                ApiCodes.User.UserNameAlreadyExists);
         }
 
         if (await _dbContext.Users.AnyAsync(x => x.Email == normalizedEmail, cancellationToken))
         {
             throw new BusinessException(
                 "email already exists",
-                ApiCodes.User.EmailAlreadyExists,
-                StatusCodes.Status409Conflict);
+                ApiCodes.User.EmailAlreadyExists);
         }
 
         await EnsureRolesExistAsync(input.RoleIds, cancellationToken);
@@ -250,8 +240,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         if (await _dbContext.Users.AnyAsync(
                 x => x.Id != userId && x.Email == normalizedEmail,
@@ -259,8 +248,7 @@ internal sealed class UserIdentityService : IUserIdentityService
         {
             throw new BusinessException(
                 "email already exists",
-                ApiCodes.User.EmailAlreadyExists,
-                StatusCodes.Status409Conflict);
+                ApiCodes.User.EmailAlreadyExists);
         }
 
         user.UpdateProfile(input.DisplayName.Trim(), normalizedEmail, DateTimeOffset.UtcNow);
@@ -277,8 +265,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         await EnsureRolesExistAsync(roleIds, cancellationToken);
         user.AssignRoles(roleIds, DateTimeOffset.UtcNow);
@@ -293,8 +280,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         var now = DateTimeOffset.UtcNow;
         user.SetActive(isActive, now);
@@ -314,8 +300,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         var now = DateTimeOffset.UtcNow;
         user.IncrementTokenVersion(now);
@@ -330,8 +315,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         var now = DateTimeOffset.UtcNow;
         user.SetPassword(_passwordHasher.HashPassword(user, newPassword), now);
@@ -363,8 +347,7 @@ internal sealed class UserIdentityService : IUserIdentityService
         {
             throw new BusinessException(
                 "role name already exists",
-                ApiCodes.User.RoleNameAlreadyExists,
-                StatusCodes.Status409Conflict);
+                ApiCodes.User.RoleNameAlreadyExists);
         }
 
         EnsurePermissionsExist(permissions);
@@ -399,16 +382,14 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == roleId, cancellationToken)
             ?? throw new BusinessException(
                 "role not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         var roleName = input.Name.Trim();
         if (roleName != role.Name && await _dbContext.Roles.AnyAsync(x => x.Name == roleName, cancellationToken))
         {
             throw new BusinessException(
                 "role name already exists",
-                ApiCodes.User.RoleNameAlreadyExists,
-                StatusCodes.Status409Conflict);
+                ApiCodes.User.RoleNameAlreadyExists);
         }
 
         var permissions = NormalizePermissions(input.Permissions);
@@ -452,8 +433,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == roleId, cancellationToken)
             ?? throw new BusinessException(
                 "role not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         var normalizedPermissions = NormalizePermissions(permissions);
         EnsurePermissionsExist(normalizedPermissions);
@@ -493,8 +473,7 @@ internal sealed class UserIdentityService : IUserIdentityService
         {
             throw new BusinessException(
                 "one or more roles were not found",
-                ApiCodes.User.RoleNotFound,
-                StatusCodes.Status400BadRequest);
+                ApiCodes.User.RoleNotFound);
         }
     }
 
@@ -505,8 +484,7 @@ internal sealed class UserIdentityService : IUserIdentityService
         {
             throw new BusinessException(
                 $"permission '{invalidPermission}' is invalid",
-                ApiCodes.User.InvalidPermission,
-                StatusCodes.Status400BadRequest);
+                ApiCodes.User.InvalidPermission);
         }
     }
 
@@ -545,8 +523,7 @@ internal sealed class UserIdentityService : IUserIdentityService
             .SingleOrDefaultAsync(x => x.Id == userId, cancellationToken)
             ?? throw new BusinessException(
                 "user not found",
-                ApiCodes.Common.NotFound,
-                StatusCodes.Status404NotFound);
+                ApiCodes.Common.NotFound);
 
         return MapCurrentUser(user);
     }

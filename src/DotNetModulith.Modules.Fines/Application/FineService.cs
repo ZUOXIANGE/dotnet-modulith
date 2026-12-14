@@ -24,10 +24,7 @@ internal sealed class FineService : IFineService
 
     public async Task<FineListItem[]> GetFinesAsync(string? keyword, string? status, int page, int pageSize, CancellationToken ct)
     {
-        var query = _dbContext.Fines.AsQueryable();
-
-        if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<FineStatus>(status, true, out var fineStatus))
-            query = query.Where(x => x.Status == fineStatus);
+        var query = await BuildQueryAsync(keyword, status, ct);
 
         var items = await query
             .OrderByDescending(x => x.CreatedAt)
@@ -61,12 +58,29 @@ internal sealed class FineService : IFineService
 
     public async Task<int> GetFinesCountAsync(string? keyword, string? status, CancellationToken ct)
     {
+        var query = await BuildQueryAsync(keyword, status, ct);
+        return await query.CountAsync(ct);
+    }
+
+    /// <summary>
+    /// 组合状态过滤与关键字过滤。关键字匹配会员姓名/手机号/邮箱，因此先在 Members 模块解析 ID 集合
+    /// </summary>
+    private async Task<IQueryable<FineEntity>> BuildQueryAsync(string? keyword, string? status, CancellationToken ct)
+    {
         var query = _dbContext.Fines.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<FineStatus>(status, true, out var fineStatus))
             query = query.Where(x => x.Status == fineStatus);
 
-        return await query.CountAsync(ct);
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var kw = keyword.Trim();
+            Guid[] memberIds = [.. await _memberService.GetMemberIdsByKeywordAsync(kw, ct)];
+
+            query = query.Where(x => memberIds.Contains(x.MemberId));
+        }
+
+        return query;
     }
 
     public async Task<FineDetails?> GetFineByIdAsync(Guid id, CancellationToken ct)
@@ -129,13 +143,13 @@ internal sealed class FineService : IFineService
     {
         var member = await _memberService.GetMemberByIdAsync(input.MemberId, ct);
         if (member is null)
-            throw new BusinessException("member not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("member not found", ApiCodes.Member.NotFound);
 
         if (!Enum.TryParse<FineReason>(input.Reason, true, out var reason))
-            throw new BusinessException("invalid fine reason", ApiCodes.Common.ValidationFailed);
+            throw new BusinessException("invalid fine reason", ApiCodes.Fine.InvalidReason);
 
         if (input.Amount <= 0)
-            throw new BusinessException("fine amount must be greater than zero", ApiCodes.Common.ValidationFailed);
+            throw new BusinessException("fine amount must be greater than zero", ApiCodes.Fine.InvalidAmount);
 
         var now = DateTimeOffset.UtcNow;
         var entity = FineEntity.Create(input.MemberId, input.BorrowingRecordId, input.Amount, reason, now);
@@ -175,7 +189,7 @@ internal sealed class FineService : IFineService
     {
         var entity = await _dbContext.Fines.AsTracking().FirstOrDefaultAsync(x => x.Id == fineId, ct);
         if (entity is null)
-            throw new BusinessException("fine not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("fine not found", ApiCodes.Fine.NotFound);
 
         entity.Pay(DateTimeOffset.UtcNow);
 
@@ -201,7 +215,7 @@ internal sealed class FineService : IFineService
     {
         var entity = await _dbContext.Fines.AsTracking().FirstOrDefaultAsync(x => x.Id == fineId, ct);
         if (entity is null)
-            throw new BusinessException("fine not found", ApiCodes.Common.NotFound);
+            throw new BusinessException("fine not found", ApiCodes.Fine.NotFound);
 
         entity.Waive(DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(ct);

@@ -23,7 +23,7 @@ public sealed class OverdueFineSubscriber : ICapSubscribe
         _options = options.Value;
     }
 
-    [CapSubscribe(nameof(BookOverdueIntegrationEvent))]
+    [CapSubscribe(nameof(BookOverdueIntegrationEvent), Group = "fines")]
     public async Task HandleBookOverdueAsync(BookOverdueIntegrationEvent @event, CancellationToken ct)
     {
         var amount = @event.OverdueDays * _options.FinePerDay;

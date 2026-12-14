@@ -22,6 +22,8 @@ export function useAvatarUrl() {
       scheduleRefresh(result.expiresAtUtc)
     } catch {
       authStore.setAvatarAccessUrl(null)
+      // 失败时仍需重试，否则一次网络抖动会让头像永久停留在失效地址
+      scheduleRefresh()
     }
   }
 

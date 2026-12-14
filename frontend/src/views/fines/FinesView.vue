@@ -8,6 +8,7 @@
     <n-space vertical :size="16">
       <n-card>
         <n-space>
+          <n-input v-model:value="keyword" placeholder="搜索读者姓名" clearable style="width: 240px" @keyup.enter="search" />
           <n-select v-model:value="statusFilter" placeholder="状态筛选" clearable :options="statusOptions" style="width: 140px" />
           <n-button type="primary" @click="search">搜索</n-button>
         </n-space>
@@ -55,6 +56,7 @@
 import { ref, reactive, onMounted, h } from 'vue'
 import { useMessage, useDialog, type FormInst, type FormRules, type DataTableColumns, NButton, NSpace, NTag } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 import { usePermission } from '@/composables/usePermission'
 import SelectorPopup from '@/components/SelectorPopup.vue'
 import DetailDrawer, { type DetailField } from '@/components/DetailDrawer.vue'
@@ -82,6 +84,7 @@ const detailLoading = ref(false)
 const detailFields = ref<DetailField[]>([])
 const createFormRef = ref<FormInst | null>(null)
 
+const keyword = ref('')
 const statusFilter = ref<string | null>(null)
 const statusOptions = [
   { label: '未支付', value: 'Unpaid' },
@@ -191,6 +194,7 @@ async function fetchFines() {
   loading.value = true
   try {
     const params = new URLSearchParams()
+    if (keyword.value) params.set('keyword', keyword.value)
     if (statusFilter.value) params.set('status', statusFilter.value)
     params.set('page', String(pagination.page))
     params.set('pageSize', String(pagination.pageSize))
@@ -259,7 +263,7 @@ async function handleCreate() {
       createForm.amount = null
       fetchFines()
     } else {
-      message.error(res.msg || '创建失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -275,12 +279,16 @@ async function handlePay(row: FineItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.post(`/fines/${row.id}/pay`)
-      if (res.code === 200) {
-        message.success('支付成功')
-        fetchFines()
-      } else {
-        message.error(res.msg || '支付失败')
+      try {
+        const res = await api.post(`/fines/${row.id}/pay`)
+        if (res.code === 200) {
+          message.success('支付成功')
+          fetchFines()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })
@@ -293,12 +301,16 @@ async function handleWaive(row: FineItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.post(`/fines/${row.id}/waive`)
-      if (res.code === 200) {
-        message.success('豁免成功')
-        fetchFines()
-      } else {
-        message.error(res.msg || '豁免失败')
+      try {
+        const res = await api.post(`/fines/${row.id}/waive`)
+        if (res.code === 200) {
+          message.success('豁免成功')
+          fetchFines()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })

@@ -17,7 +17,7 @@ public sealed class FineEventSubscriber : ICapSubscribe
         _logger = logger;
     }
 
-    [CapSubscribe(nameof(FineCreatedIntegrationEvent))]
+    [CapSubscribe(nameof(FineCreatedIntegrationEvent), Group = "notifications")]
     public async Task HandleFineCreatedAsync(FineCreatedIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogWarning(
@@ -37,7 +37,7 @@ public sealed class FineEventSubscriber : ICapSubscribe
         await _dbContext.SaveChangesAsync(ct);
     }
 
-    [CapSubscribe(nameof(FinePaidIntegrationEvent))]
+    [CapSubscribe(nameof(FinePaidIntegrationEvent), Group = "notifications")]
     public async Task HandleFinePaidAsync(FinePaidIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogInformation(

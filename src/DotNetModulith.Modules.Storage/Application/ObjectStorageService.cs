@@ -4,6 +4,7 @@ using Amazon.S3.Util;
 using DotNetModulith.Abstractions.Exceptions;
 using DotNetModulith.Abstractions.Results;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace DotNetModulith.Modules.Storage.Application;
@@ -12,20 +13,25 @@ internal sealed class ObjectStorageService : IObjectStorageService
 {
     private readonly IAmazonS3 _s3Client;
     private readonly StorageOptions _options;
+    private readonly ILogger<ObjectStorageService> _logger;
     private readonly SemaphoreSlim _bucketInitializationLock = new(1, 1);
     private volatile bool _bucketReady;
 
-    public ObjectStorageService(IAmazonS3 s3Client, IOptions<StorageOptions> options)
+    public ObjectStorageService(
+        IAmazonS3 s3Client,
+        IOptions<StorageOptions> options,
+        ILogger<ObjectStorageService> logger)
     {
         _s3Client = s3Client;
         _options = options.Value;
+        _logger = logger;
     }
 
     public async Task<StorageObjectResult> UploadDirectAsync(IFormFile file, string? objectKey, CancellationToken ct)
     {
         if (file.Length <= 0)
         {
-            throw new BusinessException("file is empty", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("file is empty", ApiCodes.Common.ValidationFailed);
         }
 
         await EnsureBucketExistsAsync(ct);
@@ -115,7 +121,7 @@ internal sealed class ObjectStorageService : IObjectStorageService
         }
         catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            throw new BusinessException("object not found", ApiCodes.Common.NotFound, StatusCodes.Status404NotFound);
+            throw new BusinessException("object not found", ApiCodes.Common.NotFound);
         }
     }
 
@@ -140,11 +146,57 @@ internal sealed class ObjectStorageService : IObjectStorageService
                 await _s3Client.PutBucketAsync(_options.BucketName, ct);
             }
 
+            if (_options.ConfigureCors)
+            {
+                await EnsureCorsConfigurationAsync(ct);
+            }
+
             _bucketReady = true;
         }
         finally
         {
             _bucketInitializationLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// 配置桶 CORS 策略
+    /// 对象存储默认不返回 Access-Control-Allow-Origin，浏览器直传预签名 PUT 会被预检拦截，
+    /// 因此必须显式放行前端来源
+    /// </summary>
+    private async Task EnsureCorsConfigurationAsync(CancellationToken ct)
+    {
+        var origins = _options.AllowedOrigins.Length > 0 ? _options.AllowedOrigins : ["*"];
+
+        var configuration = new CORSConfiguration
+        {
+            Rules =
+            [
+                new CORSRule
+                {
+                    Id = "modulith-direct-upload",
+                    AllowedHeaders = ["*"],
+                    AllowedMethods = ["GET", "PUT", "POST", "HEAD"],
+                    AllowedOrigins = [.. origins],
+                    ExposeHeaders = ["ETag"],
+                    MaxAgeSeconds = 3600
+                }
+            ]
+        };
+
+        try
+        {
+            await _s3Client.PutCORSConfigurationAsync(new PutCORSConfigurationRequest
+            {
+                BucketName = _options.BucketName,
+                Configuration = configuration
+            }, ct);
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden
+            || ex.StatusCode == System.Net.HttpStatusCode.NotImplemented)
+        {
+            // 部分对象存储实现不支持 PutBucketCors，保留日志但不让启动失败
+            _logger.LogWarning(ex, "无法配置桶 {Bucket} 的 CORS 策略，浏览器直传可能失败", _options.BucketName);
         }
     }
 
@@ -175,7 +227,7 @@ internal sealed class ObjectStorageService : IObjectStorageService
     {
         if (string.IsNullOrWhiteSpace(objectIdentifier))
         {
-            throw new BusinessException("object key is required", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("object key is required", ApiCodes.Common.ValidationFailed);
         }
 
         var trimmed = objectIdentifier.Trim();
@@ -193,7 +245,7 @@ internal sealed class ObjectStorageService : IObjectStorageService
 
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new BusinessException("object key is required", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("object key is required", ApiCodes.Common.ValidationFailed);
         }
 
         return path;

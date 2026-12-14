@@ -1,3 +1,6 @@
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
+
 namespace DotNetModulith.Modules.Reservation.Domain;
 
 public sealed class ReservationEntity
@@ -39,7 +42,7 @@ public sealed class ReservationEntity
     public void Fulfill(DateTimeOffset now)
     {
         if (Status != ReservationStatus.Pending)
-            throw new InvalidOperationException("Only pending reservations can be fulfilled");
+            throw new BusinessException("only pending reservations can be fulfilled", ApiCodes.Reservation.InvalidStatusForFulfill);
 
         Status = ReservationStatus.Fulfilled;
         UpdatedAt = now;
@@ -48,7 +51,7 @@ public sealed class ReservationEntity
     public void Cancel(DateTimeOffset now)
     {
         if (Status != ReservationStatus.Pending)
-            throw new InvalidOperationException("Only pending reservations can be cancelled");
+            throw new BusinessException("only pending reservations can be cancelled", ApiCodes.Reservation.InvalidStatusForCancel);
 
         Status = ReservationStatus.Cancelled;
         UpdatedAt = now;

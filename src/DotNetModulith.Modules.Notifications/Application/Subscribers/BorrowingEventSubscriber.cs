@@ -17,7 +17,7 @@ public sealed class BorrowingEventSubscriber : ICapSubscribe
         _logger = logger;
     }
 
-    [CapSubscribe(nameof(BookBorrowedIntegrationEvent))]
+    [CapSubscribe(nameof(BookBorrowedIntegrationEvent), Group = "notifications")]
     public async Task HandleBookBorrowedAsync(BookBorrowedIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogInformation(
@@ -37,7 +37,7 @@ public sealed class BorrowingEventSubscriber : ICapSubscribe
         await _dbContext.SaveChangesAsync(ct);
     }
 
-    [CapSubscribe(nameof(BookReturnedIntegrationEvent))]
+    [CapSubscribe(nameof(BookReturnedIntegrationEvent), Group = "notifications")]
     public async Task HandleBookReturnedAsync(BookReturnedIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogInformation(
@@ -56,7 +56,7 @@ public sealed class BorrowingEventSubscriber : ICapSubscribe
         await _dbContext.SaveChangesAsync(ct);
     }
 
-    [CapSubscribe(nameof(BookOverdueIntegrationEvent))]
+    [CapSubscribe(nameof(BookOverdueIntegrationEvent), Group = "notifications")]
     public async Task HandleBookOverdueAsync(BookOverdueIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogWarning(

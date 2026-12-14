@@ -15,7 +15,7 @@ public sealed class BookReturnedSubscriber : ICapSubscribe
         _logger = logger;
     }
 
-    [CapSubscribe(nameof(BookReturnedIntegrationEvent))]
+    [CapSubscribe(nameof(BookReturnedIntegrationEvent), Group = "reservation")]
     public async Task HandleBookReturnedAsync(BookReturnedIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogInformation(

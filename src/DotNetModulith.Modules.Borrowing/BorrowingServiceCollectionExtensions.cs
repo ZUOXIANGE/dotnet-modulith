@@ -30,6 +30,7 @@ public static class BorrowingServiceCollectionExtensions
     {
         services.AddScoped<IBorrowingService, BorrowingService>();
         services.AddScoped<OverdueDetectionJob>();
+        services.Configure<BorrowingOptions>(configuration.GetSection(BorrowingOptions.SectionName));
         services.Configure<OverdueDetectionOptions>(configuration.GetSection(OverdueDetectionOptions.SectionName));
 
         return services;

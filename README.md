@@ -1,10 +1,10 @@
 # DotNetModulith
 
-[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-Enabled-6A1B9A?logo=opentelemetry)](https://opentelemetry.io/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 
-基于 ASP.NET Core 10 的**模块化单体（Modulith）架构参考实现**，借鉴 [Spring Modulith](https://spring.io/projects/spring-modulith) 设计理念，结合 DDD、事件驱动、CQRS 与 OpenTelemetry 可观测性，演示一个可演进到微服务的工程实践。
+基于 ASP.NET Core 11 的**模块化单体（Modulith）架构参考实现**，借鉴 [Spring Modulith](https://spring.io/projects/spring-modulith) 设计理念，结合 DDD、事件驱动、CQRS 与 OpenTelemetry 可观测性，演示一个可演进到微服务的工程实践。
 
 项目以**图书馆管理系统**作为业务演示场景，承载并验证模块化单体的设计理念与工程能力——重点在于架构本身，而非具体业务。
 
@@ -42,10 +42,10 @@ DotNetModulith 聚焦于回答一个核心问题：**如何在单体应用中保
 
 | 类别     | 技术                                                       |
 | -------- | ---------------------------------------------------------- |
-| 运行时   | .NET 10                                                    |
+| 运行时   | .NET 11                                                    |
 | Web      | ASP.NET Core Controllers + OpenAPI + Vue 3 + Naive UI      |
 | 认证鉴权 | JWT Bearer + RBAC（会话表 + TokenVersion 双重失效）        |
-| 数据库   | PostgreSQL + EF Core 10                                    |
+| 数据库   | PostgreSQL + EF Core 11                                    |
 | 消息     | RabbitMQ + DotNetCore.CAP（含 Outbox）                     |
 | 调度     | TickerQ + TickerQ.EntityFrameworkCore + Dashboard          |
 | 缓存     | FusionCache + Redis                                        |
@@ -56,6 +56,7 @@ DotNetModulith 聚焦于回答一个核心问题：**如何在单体应用中保
 | 文档     | Scalar.AspNetCore                                          |
 | 编排     | .NET Aspire                                                |
 | 测试     | xUnit v3 + FluentAssertions + Testcontainers + ArchUnitNET |
+| 前端测试 | Playwright                                                 |
 
 ## 项目结构
 
@@ -79,12 +80,14 @@ src/
   DotNetModulith.Modules.Storage/           # 文件存储模块
 frontend/
   src/views/                                # Vue 3 前端页面
+  e2e/                                      # Playwright 端到端测试
 scripts/
   test-api.ps1                              # API 联调脚本
   test-trace-demo.ps1                       # 链路追踪演示脚本
 tests/
   DotNetModulith.ArchitectureTests/         # 架构测试（模块边界、依赖方向）
-  DotNetModulith.IntegrationTests/          # 集成测试
+  DotNetModulith.UnitTests/                 # 单元测试（领域实体、响应契约、集成事件）
+  DotNetModulith.IntegrationTests/          # 集成测试（Testcontainers + WebApplicationFactory）
 ```
 
 ## 演示业务模块
@@ -116,8 +119,8 @@ tests/
 
 ### 前置条件
 
-- .NET 10 SDK
-- Docker Desktop
+- .NET 11 SDK（`global.json` 已锁定 `11.0.101`）
+- Docker Desktop（集成测试依赖 Testcontainers）
 - Node.js 18+
 
 ### 启动后端
@@ -157,6 +160,15 @@ npm run dev
 ```
 
 前端开发服务器默认运行在 `http://localhost:5173`，API 请求通过 Vite 代理转发到后端。
+代理目标按以下优先级解析：Aspire 服务发现环境变量 → `API_HTTP` / `API_HTTPS` →
+`VITE_API_TARGET` → `http://localhost:12580`。
+
+其他命令：
+
+```bash
+npm run typecheck   # vue-tsc 类型检查
+npm run build       # 类型检查 + 生产构建
+```
 
 ### 默认账号
 
@@ -227,11 +239,53 @@ npm run dev
 
 ## 运行测试
 
+仓库通过 `global.json` 的 `test.runner` 选择了 Microsoft.Testing.Platform，
+因此 `dotnet test` 必须使用 `--project` 指定目标，平台参数写在 `--` 之后：
+
 ```bash
+# 全部测试
 dotnet test
-dotnet test tests/DotNetModulith.ArchitectureTests
-dotnet test tests/DotNetModulith.IntegrationTests
+
+# 单个测试项目
+dotnet test --project tests/DotNetModulith.UnitTests
+dotnet test --project tests/DotNetModulith.ArchitectureTests
+dotnet test --project tests/DotNetModulith.IntegrationTests
+
+# 生成 TRX 报告
+dotnet test --project tests/DotNetModulith.UnitTests --results-directory TestResults -- --report-trx
 ```
+
+| 测试项目           | 依赖            | 说明                                                   |
+| ------------------ | --------------- | ------------------------------------------------------ |
+| UnitTests          | 无              | 领域实体状态机、统一响应契约、集成事件                 |
+| ArchitectureTests  | 无              | 模块边界与 DDD 分层依赖方向（ArchUnitNET）             |
+| IntegrationTests   | Docker          | PostgreSQL / RabbitMQ / S3 容器 + `WebApplicationFactory` |
+
+集成测试包含两类宿主：
+- `ApiWebApplicationFactory`（`Testing` 环境）：CAP 使用空实现，聚焦 HTTP 契约与业务规则
+- `MessagingApiWebApplicationFactory`（`Integration` 环境）：真实 PostgreSQL + RabbitMQ，验证 CAP Outbox 消息闭环
+
+### 前端端到端测试
+
+前端通过 Playwright 做端到端验证，`/api/**` 由内存态模拟层应答，不依赖任何外部基础设施：
+
+```bash
+cd frontend
+npm install
+npx playwright install chromium
+
+npm run test:e2e          # 运行全部用例
+npm run test:e2e:ui       # 交互式调试
+npm run test:e2e:report   # 查看 HTML 报告
+```
+
+| 规格文件                | 覆盖范围                                                       |
+| ----------------------- | -------------------------------------------------------------- |
+| `e2e/auth.spec.ts`      | 登录、验证码、令牌失效跳转、登出吊销会话                       |
+| `e2e/books.spec.ts`     | 图书 CRUD、关键字搜索、ISBN 重复、分类管理                     |
+| `e2e/members.spec.ts`   | 读者 CRUD、停用启用、注销前置校验                              |
+| `e2e/circulation.spec.ts` | 借阅、归还、续借上限、预约、罚款支付与豁免                   |
+| `e2e/admin.spec.ts`     | 通知、报表趋势、权限菜单过滤、角色管理                         |
 
 ## 规范与文档
 

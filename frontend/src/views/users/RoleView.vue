@@ -59,6 +59,7 @@
 import { ref, reactive, onMounted, h, computed } from 'vue'
 import { useMessage, type FormInst, type FormRules, type DataTableColumns, NButton, NSpace, NTag, NCheckbox, NCheckboxGroup, NGrid, NGi, NCollapse, NCollapseItem } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 import { usePermission } from '@/composables/usePermission'
 
 interface RoleItem {
@@ -236,7 +237,7 @@ async function handleSubmit() {
         showFormDialog.value = false
         fetchRoles()
       } else {
-        message.error(res.msg || '更新失败')
+        message.error(resolveCodeMessage(res.code, res.msg))
       }
     } else {
       const res = await api.post('/roles', payload)
@@ -245,7 +246,7 @@ async function handleSubmit() {
         showFormDialog.value = false
         fetchRoles()
       } else {
-        message.error(res.msg || '创建失败')
+        message.error(resolveCodeMessage(res.code, res.msg))
       }
     }
   } catch {

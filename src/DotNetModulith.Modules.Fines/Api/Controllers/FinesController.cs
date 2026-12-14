@@ -22,13 +22,14 @@ public sealed class FinesController : ControllerBase
     [Authorize(Policy = FinePermissions.FinesView)]
     [HttpGet]
     public async Task<ApiResponse<FineListResponse>> GetFines(
+        [FromQuery] string? keyword,
         [FromQuery] string? status,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
     {
-        var items = await _fineService.GetFinesAsync(null, status, page, pageSize, ct);
-        var total = await _fineService.GetFinesCountAsync(null, status, ct);
+        var items = await _fineService.GetFinesAsync(keyword, status, page, pageSize, ct);
+        var total = await _fineService.GetFinesCountAsync(keyword, status, ct);
 
         return ApiResponse.Success(new FineListResponse(
             items.Select(x => x.ToResponse()).ToArray(),
@@ -43,7 +44,7 @@ public sealed class FinesController : ControllerBase
     {
         var fine = await _fineService.GetFineByIdAsync(fineId, ct);
         if (fine is null)
-            return ApiResponse.Failure<FineDetailsResponse>("fine not found", ApiCodes.Common.NotFound);
+            return ApiResponse.Failure<FineDetailsResponse>("fine not found", ApiCodes.Fine.NotFound);
 
         return ApiResponse.Success(fine.ToResponse());
     }

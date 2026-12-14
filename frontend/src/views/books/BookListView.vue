@@ -111,6 +111,8 @@
 import { ref, reactive, onMounted, h } from 'vue'
 import { useMessage, useDialog, type FormInst, type FormRules, type DataTableColumns, NButton, NSpace } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
+import { presignedImageProps, usePresignedImageRefresh } from '@/utils/presignedImage'
 import { usePermission } from '@/composables/usePermission'
 import CoverUpload from '@/components/CoverUpload.vue'
 import DetailDrawer, { type DetailField } from '@/components/DetailDrawer.vue'
@@ -178,7 +180,7 @@ const columns: DataTableColumns<BookItem> = [
     width: 60,
     render(row) {
       return row.coverImageUrl
-        ? h('img', { src: row.coverImageUrl, style: { width: '40px', height: '56px', objectFit: 'cover', borderRadius: '3px' } })
+        ? h('img', presignedImageProps(row.coverImageUrl, { width: '40px', height: '56px', objectFit: 'cover', borderRadius: '3px' }))
         : h('div', { style: { width: '40px', height: '56px', background: 'var(--n-color-embedded)', borderRadius: '3px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--n-text-color-3)', fontSize: '18px' } }, '📷')
     }
   },
@@ -212,7 +214,7 @@ const form = reactive({
   title: '',
   author: '',
   publisher: '',
-  publishDate: '',
+  publishDate: null as string | null,
   categoryId: null as string | null,
   totalCopies: 1,
   description: '',
@@ -226,7 +228,7 @@ const editForm = reactive({
   title: '',
   author: '',
   publisher: '',
-  publishDate: '',
+  publishDate: null as string | null,
   categoryId: null as string | null,
   totalCopies: 1,
   description: '',
@@ -287,7 +289,7 @@ async function showDetail(row: BookItem) {
     if (res.code === 200 && res.data) {
       const d = res.data
       detailFields.value = [
-        { label: '封面', render: d.coverImageUrl ? h('img', { src: d.coverImageUrl, style: { width: '60px', height: '84px', objectFit: 'cover', borderRadius: '4px' } }) : undefined },
+        { label: '封面', render: d.coverImageUrl ? h('img', presignedImageProps(d.coverImageUrl, { width: '60px', height: '84px', objectFit: 'cover', borderRadius: '4px' })) : undefined },
         { label: 'ISBN', value: d.isbn },
         { label: '书名', value: d.title },
         { label: '作者', value: d.author },
@@ -314,7 +316,7 @@ function resetForm() {
   form.title = ''
   form.author = ''
   form.publisher = ''
-  form.publishDate = ''
+  form.publishDate = null
   form.categoryId = null
   form.totalCopies = 1
   form.description = ''
@@ -349,7 +351,7 @@ async function handleCreate() {
       resetForm()
       fetchBooks()
     } else {
-      message.error(res.msg || '新增失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -412,7 +414,7 @@ async function handleUpdate() {
       showEditDialog.value = false
       fetchBooks()
     } else {
-      message.error(res.msg || '更新失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -428,12 +430,16 @@ function handleDelete(row: BookItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.delete(`/books/${row.id}`)
-      if (res.code === 200) {
-        message.success('删除成功')
-        fetchBooks()
-      } else {
-        message.error(res.msg || '删除失败')
+      try {
+        const res = await api.delete(`/books/${row.id}`)
+        if (res.code === 200) {
+          message.success('删除成功')
+          fetchBooks()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })
@@ -442,5 +448,12 @@ function handleDelete(row: BookItem) {
 onMounted(() => {
   fetchCategories()
   fetchBooks()
+})
+
+// 预签名封面地址过期后重新拉取列表换取新地址
+usePresignedImageRefresh(() => {
+  if (!showDetailDrawer.value) {
+    fetchBooks()
+  }
 })
 </script>

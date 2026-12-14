@@ -24,4 +24,16 @@ public sealed class StorageOptions
 
     [Range(60, 86400)]
     public int PresignedUrlExpireSeconds { get; set; } = 900;
+
+    /// <summary>
+    /// 允许浏览器直传预签名地址的来源列表
+    /// 对象存储默认不返回 CORS 头，浏览器直传 PUT 会因预检失败而被拦截，
+    /// 因此需要在桶上显式配置 CORS 策略
+    /// </summary>
+    public string[] AllowedOrigins { get; set; } = ["*"];
+
+    /// <summary>
+    /// 是否在启动时自动配置桶 CORS 策略
+    /// </summary>
+    public bool ConfigureCors { get; set; } = true;
 }

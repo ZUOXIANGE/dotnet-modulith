@@ -1,4 +1,6 @@
 using DotNetModulith.Modules.Books.Domain;
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
 using FluentAssertions;
 using Xunit;
 
@@ -184,8 +186,8 @@ public class BookEntityTests
 
         var act = () => entity.BorrowCopy(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("No available copies to borrow");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Book.NoAvailableCopies);
     }
 
     [Fact]
@@ -231,8 +233,8 @@ public class BookEntityTests
 
         var act = () => entity.ReturnCopy(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("All copies are already returned");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Book.AllCopiesReturned);
     }
 
     [Fact]

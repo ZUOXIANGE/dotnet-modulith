@@ -1,11 +1,29 @@
 import { useAuthStore } from '@/stores/auth'
+import { ApiError, SESSION_EXPIRED_CODES } from '@/utils/apiCodes'
 
 const BASE_URL = '/api'
 
-interface ApiResponse<T> {
+export interface ApiResponse<T> {
   code: number
   msg: string
   data: T
+}
+
+let redirecting = false
+
+/**
+ * 登录态失效时统一清理并跳转登录页
+ * 后端将 401 归一化为 HTTP 200 + code 401，因此必须按业务码判断而非 HTTP 状态码
+ */
+function handleSessionExpired(): void {
+  if (redirecting) {
+    return
+  }
+
+  redirecting = true
+  const authStore = useAuthStore()
+  authStore.clearSession()
+  window.location.href = '/login'
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<ApiResponse<T>> {
@@ -24,13 +42,19 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<ApiRe
     headers
   })
 
+  // 极少数未经 UseStatusCodePages 归一化的响应（如代理层错误）仍需兜底
   if (response.status === 401) {
-    authStore.logout()
-    window.location.href = '/login'
-    throw new Error('Unauthorized')
+    handleSessionExpired()
+    throw new ApiError(401, 'unauthorized')
   }
 
   const body = await response.json() as ApiResponse<T>
+
+  if (SESSION_EXPIRED_CODES.includes(body.code)) {
+    handleSessionExpired()
+    throw new ApiError(body.code, body.msg)
+  }
+
   return body
 }
 
@@ -55,6 +79,18 @@ export const api = {
   }
 }
 
+/**
+ * 通知后端吊销当前会话
+ * 后端会写入 Redis 会话吊销标记，仅清本地存储会让令牌在有效期内继续可用
+ */
+export async function logoutSession(): Promise<void> {
+  try {
+    await api.post<null>('/auth/logout')
+  } catch {
+    // 会话可能已失效，忽略错误，由调用方继续清理本地状态
+  }
+}
+
 export interface UploadSessionResult {
   uploadId: string
   objectKey: string
@@ -73,7 +109,7 @@ export async function createUploadSession(
     purpose
   })
   if (res.code !== 200 || !res.data) {
-    throw new Error(res.msg || '获取上传地址失败')
+    throw new ApiError(res.code, res.msg)
   }
   return res.data
 }
@@ -115,37 +151,31 @@ export async function uploadWithRetry(
   throw lastError ?? new Error('上传失败')
 }
 
-export async function setCurrentAvatar(uploadId: string) {
-  const res = await api.put<{
-    id: string
-    userName: string
-    displayName: string
-    email: string
-    avatarUrl: string
-    permissions: string[]
-    roles: string[]
-  }>('/auth/avatar', { uploadId })
+export interface CurrentUser {
+  id: string
+  userName: string
+  displayName: string
+  email: string
+  avatarUrl: string
+  permissions: string[]
+  roles: string[]
+}
+
+export async function setCurrentAvatar(uploadId: string): Promise<CurrentUser> {
+  const res = await api.put<CurrentUser>('/auth/avatar', { uploadId })
 
   if (res.code !== 200 || !res.data) {
-    throw new Error(res.msg || '设置头像失败')
+    throw new ApiError(res.code, res.msg)
   }
 
   return res.data
 }
 
-export async function getCurrentUser() {
-  const res = await api.get<{
-    id: string
-    userName: string
-    displayName: string
-    email: string
-    avatarUrl: string
-    permissions: string[]
-    roles: string[]
-  }>('/auth/me')
+export async function getCurrentUser(): Promise<CurrentUser> {
+  const res = await api.get<CurrentUser>('/auth/me')
 
   if (res.code !== 200 || !res.data) {
-    throw new Error(res.msg || '获取当前用户失败')
+    throw new ApiError(res.code, res.msg)
   }
 
   return res.data
@@ -158,7 +188,7 @@ export async function getCurrentAvatarAccessUrl() {
   }>('/auth/avatar-access-url')
 
   if (res.code !== 200 || !res.data) {
-    throw new Error(res.msg || '获取头像访问地址失败')
+    throw new ApiError(res.code, res.msg)
   }
 
   return res.data

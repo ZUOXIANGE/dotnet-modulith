@@ -1,4 +1,4 @@
-using Projects;
+using Aspire.Hosting;
 
 // 某些本地环境下 Aspire Dashboard 所需环境变量未注入，会导致 AppHost 启动失败。
 // 这里提供默认值兜底，保证 `dotnet run --project AppHost` 可以直接启动。
@@ -66,7 +66,7 @@ var otelCollector = builder.AddContainer("otel-collector", "otel/opentelemetry-c
     .WithEnvironment("SAMPLING_PERCENTAGE", "10")
     .WaitFor(oo);
 
-var migrations = builder.AddProject<DotNetModulith_MigrationService>("migrations")
+var migrations = builder.AddDotnetProject("migrations", "../DotNetModulith.MigrationService/DotNetModulith.MigrationService.csproj")
     .WithReference(modulithDb)
     .WithReference(tickerQDb)
     .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", otelCollector.GetEndpoint("otlp-http"))
@@ -76,7 +76,7 @@ var migrations = builder.AddProject<DotNetModulith_MigrationService>("migrations
     .WaitFor(modulithDb)
     .WaitFor(tickerQDb);
 
-var api = builder.AddProject<DotNetModulith_Api>("api")
+var api = builder.AddDotnetProject("api", "../DotNetModulith.Api/DotNetModulith.Api.csproj")
     .WithEndpoint("http", e => e.Port = 15280)
     .WithReference(modulithDb)
     .WithReference(rabbitmq)
@@ -96,7 +96,7 @@ var api = builder.AddProject<DotNetModulith_Api>("api")
     .WaitFor(redis)
     .WaitFor(rustfs);
 
-var jobHost = builder.AddProject<DotNetModulith_JobHost>("job")
+var jobHost = builder.AddDotnetProject("job", "../DotNetModulith.JobHost/DotNetModulith.JobHost.csproj")
     .WithReference(modulithDb)
     .WithReference(tickerQDb)
     .WithReference(rabbitmq)

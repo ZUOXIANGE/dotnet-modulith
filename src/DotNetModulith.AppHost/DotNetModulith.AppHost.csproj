@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.4.6">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>$(NetAppVersion)</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -7,23 +7,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.JavaScript" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <PackageReference Include="Aspire.Hosting.RabbitMQ" />
     <PackageReference Include="Aspire.Hosting.Redis" />
-  <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
-  <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
-  <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-  <PackageReference Include="Microsoft.Extensions.Options" />
-  <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
-  <PackageReference Include="OpenTelemetry.Api" VersionOverride="1.20.1" />
-  <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
-  <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\DotNetModulith.Api\DotNetModulith.Api.csproj" />
-    <ProjectReference Include="..\DotNetModulith.MigrationService\DotNetModulith.MigrationService.csproj" />
-    <ProjectReference Include="..\DotNetModulith.JobHost\DotNetModulith.JobHost.csproj" />
+    <PackageReference Include="OpenTelemetry.Api" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
   </ItemGroup>
 </Project>

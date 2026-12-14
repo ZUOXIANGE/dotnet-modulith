@@ -4,7 +4,7 @@
 
 ## 1. 通用原则
 
-- 使用 .NET 10 / C# 最新稳定语法，但以可读性和团队一致性优先。
+- 使用 .NET 11 / C# 最新稳定语法，但以可读性和团队一致性优先。
 - 默认遵循 `.editorconfig` 与 `dotnet format` 规则。
 - 采用模块化单体（Modulith）分层：`Api`、`Application`、`Domain`、`Infrastructure`。
 - 所有外部 HTTP 接口统一返回 `ApiResponse<T>`。
@@ -74,9 +74,15 @@ Infrastructure/
 - 业务异常统一抛出 `BusinessException`，由全局异常处理中间件转换为 `ApiResponse`。
 - 错误码仅在 `ApiCodes` 中定义并按分层管理：
   - `ApiCodes.Common`
-  - `ApiCodes.Order`
-  - `ApiCodes.Inventory`
-  - `ApiCodes.Payment`
+  - `ApiCodes.Auth`
+  - `ApiCodes.User`
+  - `ApiCodes.Book`
+  - `ApiCodes.Member`
+  - `ApiCodes.Borrowing`
+  - `ApiCodes.Reservation`
+  - `ApiCodes.Fine`
+- 领域层状态机守卫同样抛出 `BusinessException` 并携带领域业务码，
+  禁止抛 `InvalidOperationException`（会被映射为 `ApiCodes.Common.InternalError`）。
 - 错误码对外说明维护在：`docs/api-error-codes.md`。
 
 ## 6. 校验规范（DataAnnotations）
@@ -125,7 +131,17 @@ Infrastructure/
 - 单元测试：验证核心业务规则、分支和异常。
 - 集成测试：验证 HTTP 契约、统一响应结构、模块协作。
 - 架构测试：保证模块边界与依赖方向。
+- 前端端到端测试：验证页面交互、权限过滤与业务码提示。
 - 关键变更（接口、错误码、校验）必须同步更新测试。
+
+### 11.1 前端测试要求
+
+- E2E 用例放在 `frontend/e2e/`，按业务域拆分规格文件。
+- `/api/**` 由 `e2e/support/mockApi.ts` 内存态模拟层应答，
+  新增或变更接口时必须同步扩充该模拟层，禁止在用例中引入容器依赖。
+- 业务码断言必须校验**用户可见的中文文案**（如「ISBN 已存在」），
+  而非后端英文 `msg`，以确保文案映射层不回归。
+- 会话失效、权限过滤等横切行为必须有独立用例覆盖。
 
 ## 12. 提交前检查
 
@@ -135,14 +151,21 @@ Infrastructure/
 dotnet format
 dotnet build
 dotnet test
+
+cd frontend
+npm run typecheck
+npm run test:e2e
 ```
+
+> `dotnet test` 由 `global.json` 的 `test.runner` 选择 Microsoft.Testing.Platform，
+> 单项目运行需使用 `--project`，平台参数写在 `--` 之后（例如 `-- --report-trx`）。
 
 ## 13. 模块间通信规范
 
 模块间通信遵循 Spring Modulith 设计理念，分为两种模式：
 
 1. **事件驱动（异步）**：通过 CAP + RabbitMQ Outbox 发送/订阅集成事件，适用最终一致性场景
-2. **同步调用（模块公开 API）**：被调用模块在 `Api` 命名空间暴露 `public interface IXxxService`，调用模块通过 DI 注入接口直接调用，适用实时校验、事务内操作
+2. **同步调用（模块公开 API）**：被调用模块在公开命名空间（`Api` 或 `Application`）暴露 `public interface IXxxService`，实现类保持 `internal sealed`，调用模块通过 DI 注入接口直接调用，适用实时校验、事务内操作
 
 详细规则与代码示例见 `docs/module-communication.md`。
 

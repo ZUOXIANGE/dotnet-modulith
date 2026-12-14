@@ -22,13 +22,14 @@ public sealed class BorrowingsController : ControllerBase
     [Authorize(Policy = BorrowingPermissions.BorrowingsView)]
     [HttpGet]
     public async Task<ApiResponse<BorrowingListResponse>> GetBorrowings(
+        [FromQuery] string? keyword,
         [FromQuery] string? status,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
     {
-        var items = await _borrowingService.GetBorrowingsAsync(null, status, page, pageSize, ct);
-        var total = await _borrowingService.GetBorrowingsCountAsync(null, status, ct);
+        var items = await _borrowingService.GetBorrowingsAsync(keyword, status, page, pageSize, ct);
+        var total = await _borrowingService.GetBorrowingsCountAsync(keyword, status, ct);
 
         return ApiResponse.Success(new BorrowingListResponse(
             items.Select(x => x.ToResponse()).ToArray(),
@@ -43,7 +44,7 @@ public sealed class BorrowingsController : ControllerBase
     {
         var borrowing = await _borrowingService.GetBorrowingByIdAsync(borrowingId, ct);
         if (borrowing is null)
-            return ApiResponse.Failure<BorrowingDetailsResponse>("borrowing record not found", ApiCodes.Common.NotFound);
+            return ApiResponse.Failure<BorrowingDetailsResponse>("borrowing record not found", ApiCodes.Borrowing.NotFound);
 
         return ApiResponse.Success(borrowing.ToResponse());
     }

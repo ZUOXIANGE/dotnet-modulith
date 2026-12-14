@@ -17,18 +17,38 @@ public sealed class ReservationEventSubscriber : ICapSubscribe
         _logger = logger;
     }
 
-    [CapSubscribe(nameof(ReservationAvailableIntegrationEvent))]
+    [CapSubscribe(nameof(ReservationCreatedIntegrationEvent), Group = "notifications")]
+    public async Task HandleReservationCreatedAsync(ReservationCreatedIntegrationEvent @event, CancellationToken ct)
+    {
+        _logger.LogInformation(
+            "Reservation created: {BookTitle} for {MemberName}, queue position {QueuePosition}",
+            @event.BookTitle,
+            @event.MemberName,
+            @event.QueuePosition);
+
+        var notification = NotificationEntity.Create(
+            "预约成功",
+            $"您已成功预约《{@event.BookTitle}》，当前排队第 {@event.QueuePosition} 位，预约有效期至 {@event.ExpiryDate:yyyy-MM-dd}",
+            NotificationType.ReservationCreated,
+            @event.MemberId.ToString(),
+            DateTimeOffset.UtcNow);
+
+        _dbContext.Notifications.Add(notification);
+        await _dbContext.SaveChangesAsync(ct);
+    }
+
+    [CapSubscribe(nameof(ReservationAvailableIntegrationEvent), Group = "notifications")]
     public async Task HandleReservationAvailableAsync(ReservationAvailableIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogInformation(
-            "Reservation created: {BookTitle} for {MemberName}, expires {ExpiryDate}",
+            "Reservation available: {BookTitle} for {MemberName}, expires {ExpiryDate}",
             @event.BookTitle,
             @event.MemberName,
             @event.ExpiryDate);
 
         var notification = NotificationEntity.Create(
-            "预约成功",
-            $"您已成功预约《{@event.BookTitle}》，请在 {@event.ExpiryDate:yyyy-MM-dd} 前到馆借阅",
+            "预约图书可取",
+            $"您预约的《{@event.BookTitle}》已可借阅，请在 {@event.ExpiryDate:yyyy-MM-dd} 前到馆借阅",
             NotificationType.ReservationAvailable,
             @event.MemberId.ToString(),
             DateTimeOffset.UtcNow);
@@ -37,7 +57,7 @@ public sealed class ReservationEventSubscriber : ICapSubscribe
         await _dbContext.SaveChangesAsync(ct);
     }
 
-    [CapSubscribe(nameof(ReservationExpiredIntegrationEvent))]
+    [CapSubscribe(nameof(ReservationExpiredIntegrationEvent), Group = "notifications")]
     public async Task HandleReservationExpiredAsync(ReservationExpiredIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogInformation(

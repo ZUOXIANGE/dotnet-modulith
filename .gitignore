@@ -34,3 +34,7 @@ src/DotNetModulith.Api/logs
 .tmp/
 frontend/node_modules/
 frontend/dist/
+
+## AI 工具本地目录
+.trae/
+.workbuddy/

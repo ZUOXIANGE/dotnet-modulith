@@ -8,6 +8,7 @@
     <n-space vertical :size="16">
       <n-card>
         <n-space>
+          <n-input v-model:value="keyword" placeholder="搜索书名/读者姓名" clearable style="width: 240px" @keyup.enter="search" />
           <n-select v-model:value="statusFilter" placeholder="状态筛选" clearable :options="statusOptions" style="width: 140px" />
           <n-button type="primary" @click="search">搜索</n-button>
         </n-space>
@@ -65,6 +66,7 @@
 import { ref, reactive, onMounted, h } from 'vue'
 import { useMessage, useDialog, type FormInst, type FormRules, type DataTableColumns, NButton, NSpace, NTag } from 'naive-ui'
 import { api } from '@/utils/api'
+import { resolveCodeMessage } from '@/utils/apiCodes'
 import { usePermission } from '@/composables/usePermission'
 import SelectorPopup from '@/components/SelectorPopup.vue'
 import DetailDrawer, { type DetailField } from '@/components/DetailDrawer.vue'
@@ -94,6 +96,7 @@ const detailLoading = ref(false)
 const detailFields = ref<DetailField[]>([])
 const borrowFormRef = ref<FormInst | null>(null)
 
+const keyword = ref('')
 const statusFilter = ref<string | null>(null)
 const statusOptions = [
   { label: '借阅中', value: 'Borrowed' },
@@ -204,6 +207,7 @@ async function fetchBorrowings() {
   loading.value = true
   try {
     const params = new URLSearchParams()
+    if (keyword.value) params.set('keyword', keyword.value)
     if (statusFilter.value) params.set('status', statusFilter.value)
     params.set('page', String(pagination.page))
     params.set('pageSize', String(pagination.pageSize))
@@ -276,7 +280,7 @@ async function handleBorrow() {
       borrowForm.borrowDays = 30
       fetchBorrowings()
     } else {
-      message.error(res.msg || '借阅失败')
+      message.error(resolveCodeMessage(res.code, res.msg))
     }
   } catch {
     message.error('网络错误')
@@ -292,12 +296,16 @@ async function handleReturn(row: BorrowingItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.post(`/borrowings/${row.id}/return`, {})
-      if (res.code === 200) {
-        message.success('归还成功')
-        fetchBorrowings()
-      } else {
-        message.error(res.msg || '归还失败')
+      try {
+        const res = await api.post(`/borrowings/${row.id}/return`, {})
+        if (res.code === 200) {
+          message.success('归还成功')
+          fetchBorrowings()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })
@@ -306,16 +314,20 @@ async function handleReturn(row: BorrowingItem) {
 async function handleRenew(row: BorrowingItem) {
   dialog.warning({
     title: '确认续借',
-    content: `确定续借《${row.bookTitle}》吗？将延长30天`,
+    content: `确定续借《${row.bookTitle}》吗？续借天数与次数上限由系统配置决定`,
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.post(`/borrowings/${row.id}/renew`)
-      if (res.code === 200) {
-        message.success('续借成功')
-        fetchBorrowings()
-      } else {
-        message.error(res.msg || '续借失败')
+      try {
+        const res = await api.post(`/borrowings/${row.id}/renew`)
+        if (res.code === 200) {
+          message.success('续借成功')
+          fetchBorrowings()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })
@@ -328,12 +340,16 @@ async function handleMarkLost(row: BorrowingItem) {
     positiveText: '确认',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const res = await api.post(`/borrowings/${row.id}/lost`)
-      if (res.code === 200) {
-        message.success('已标记丢失')
-        fetchBorrowings()
-      } else {
-        message.error(res.msg || '操作失败')
+      try {
+        const res = await api.post(`/borrowings/${row.id}/lost`)
+        if (res.code === 200) {
+          message.success('已标记丢失')
+          fetchBorrowings()
+        } else {
+          message.error(resolveCodeMessage(res.code, res.msg))
+        }
+      } catch {
+        message.error('网络错误')
       }
     }
   })

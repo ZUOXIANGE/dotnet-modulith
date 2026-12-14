@@ -22,13 +22,14 @@ public sealed class ReservationsController : ControllerBase
     [Authorize(Policy = ReservationPermissions.ReservationsView)]
     [HttpGet]
     public async Task<ApiResponse<ReservationListResponse>> GetReservations(
+        [FromQuery] string? keyword,
         [FromQuery] string? status,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
     {
-        var items = await _reservationService.GetReservationsAsync(null, status, page, pageSize, ct);
-        var total = await _reservationService.GetReservationsCountAsync(null, status, ct);
+        var items = await _reservationService.GetReservationsAsync(keyword, status, page, pageSize, ct);
+        var total = await _reservationService.GetReservationsCountAsync(keyword, status, ct);
 
         return ApiResponse.Success(new ReservationListResponse(
             items.Select(x => x.ToResponse()).ToArray(),
@@ -43,7 +44,7 @@ public sealed class ReservationsController : ControllerBase
     {
         var reservation = await _reservationService.GetReservationByIdAsync(reservationId, ct);
         if (reservation is null)
-            return ApiResponse.Failure<ReservationDetailsResponse>("reservation not found", ApiCodes.Common.NotFound);
+            return ApiResponse.Failure<ReservationDetailsResponse>("reservation not found", ApiCodes.Reservation.NotFound);
 
         return ApiResponse.Success(reservation.ToResponse());
     }
@@ -87,7 +88,7 @@ public sealed class ReservationsController : ControllerBase
     {
         var result = await _reservationService.FulfillNextReservationAsync(request.BookId, ct);
         if (result is null)
-            return ApiResponse.Failure<ReservationDetailsResponse>("no pending reservation found for this book", ApiCodes.Common.NotFound);
+            return ApiResponse.Failure<ReservationDetailsResponse>("no pending reservation found for this book", ApiCodes.Reservation.NoPendingReservation);
 
         return ApiResponse.Success(result.ToResponse());
     }

@@ -52,13 +52,13 @@ internal sealed class CategoryService : ICategoryService
     {
         var exists = await _dbContext.Categories.AnyAsync(x => x.Name == input.Name, ct);
         if (exists)
-            throw new BusinessException("category name already exists", ApiCodes.Common.ValidationFailed, 400);
+            throw new BusinessException("category name already exists", ApiCodes.Common.ValidationFailed);
 
         if (input.ParentId.HasValue)
         {
             var parentExists = await _dbContext.Categories.AnyAsync(x => x.Id == input.ParentId.Value, ct);
             if (!parentExists)
-                throw new BusinessException("parent category not found", ApiCodes.Common.NotFound, 404);
+                throw new BusinessException("parent category not found", ApiCodes.Common.NotFound);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -77,20 +77,20 @@ internal sealed class CategoryService : ICategoryService
             .FirstOrDefaultAsync(x => x.Id == id, ct);
 
         if (entity is null)
-            throw new BusinessException("category not found", ApiCodes.Common.NotFound, 404);
+            throw new BusinessException("category not found", ApiCodes.Common.NotFound);
 
         var nameConflict = await _dbContext.Categories.AnyAsync(x => x.Name == input.Name && x.Id != id, ct);
         if (nameConflict)
-            throw new BusinessException("category name already exists", ApiCodes.Common.ValidationFailed, 400);
+            throw new BusinessException("category name already exists", ApiCodes.Common.ValidationFailed);
 
         if (input.ParentId.HasValue && input.ParentId.Value == id)
-            throw new BusinessException("category cannot be its own parent", ApiCodes.Common.ValidationFailed, 400);
+            throw new BusinessException("category cannot be its own parent", ApiCodes.Common.ValidationFailed);
 
         if (input.ParentId.HasValue)
         {
             var parentExists = await _dbContext.Categories.AnyAsync(x => x.Id == input.ParentId.Value, ct);
             if (!parentExists)
-                throw new BusinessException("parent category not found", ApiCodes.Common.NotFound, 404);
+                throw new BusinessException("parent category not found", ApiCodes.Common.NotFound);
         }
 
         entity.UpdateInfo(input.Name, input.Description, input.ParentId, input.SortOrder, DateTimeOffset.UtcNow);
@@ -110,15 +110,15 @@ internal sealed class CategoryService : ICategoryService
     {
         var hasChildren = await _dbContext.Categories.AnyAsync(x => x.ParentId == id, ct);
         if (hasChildren)
-            throw new BusinessException("cannot delete category with subcategories", ApiCodes.Common.ValidationFailed, 400);
+            throw new BusinessException("cannot delete category with subcategories", ApiCodes.Common.ValidationFailed);
 
         var hasBooks = await _dbContext.Books.AnyAsync(x => x.CategoryId == id, ct);
         if (hasBooks)
-            throw new BusinessException("cannot delete category with books", ApiCodes.Common.ValidationFailed, 400);
+            throw new BusinessException("cannot delete category with books", ApiCodes.Common.ValidationFailed);
 
         var entity = await _dbContext.Categories.AsTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (entity is null)
-            throw new BusinessException("category not found", ApiCodes.Common.NotFound, 404);
+            throw new BusinessException("category not found", ApiCodes.Common.NotFound);
 
         _dbContext.Categories.Remove(entity);
         await _dbContext.SaveChangesAsync(ct);

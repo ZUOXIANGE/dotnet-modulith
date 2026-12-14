@@ -1,5 +1,7 @@
 using DotNetCore.CAP;
 using DotNetModulith.JobHost.Infrastructure;
+using DotNetModulith.Modules.Borrowing.Application.Jobs;
+using DotNetModulith.Modules.Reservation.Application.Jobs;
 using DotNetModulith.ServiceDefaults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -45,6 +47,21 @@ public static class JobHostServiceCollectionExtensions
             {
                 dashboard.SetBasePath("/tickerq-dashboard");
                 dashboard.SetGroupName("tickerq");
+            });
+
+            // TickerQ 11 起 cron 表达式不再写在 [TickerFunction] 上，统一在此声明并由 TickerQ 做指纹对账。
+            // 表达式优先取配置，缺省时回落到模块内置默认值，避免缺少配置项导致启动失败。
+            options.SeedCronTickers((crons, serviceProvider) =>
+            {
+                var config = serviceProvider.GetRequiredService<IConfiguration>();
+
+                crons.Add(
+                    OverdueDetectionJob.FunctionName,
+                    config["Scheduling:OverdueDetectionCron"] ?? OverdueDetectionJob.DefaultCronExpression);
+
+                crons.Add(
+                    ReservationExpiryJob.FunctionName,
+                    config["Scheduling:ReservationExpiryCron"] ?? ReservationExpiryJob.DefaultCronExpression);
             });
         });
 

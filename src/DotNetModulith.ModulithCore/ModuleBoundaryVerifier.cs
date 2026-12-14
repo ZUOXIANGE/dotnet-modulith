@@ -24,7 +24,6 @@ public sealed class ModuleBoundaryVerifier
 
         foreach (var module in _registry.Modules)
         {
-            var moduleAssembly = module.Assembly;
             var referencedTypes = GetTypesReferencingOtherModules(module);
 
             foreach (var reference in referencedTypes)
@@ -48,15 +47,12 @@ public sealed class ModuleBoundaryVerifier
     {
         var references = new List<ModuleTypeReference>();
         var otherModules = _registry.Modules.Where(m => m.Name != module.Name).ToList();
-        var moduleAssembly = module.Assembly;
 
         foreach (var otherModule in otherModules)
         {
-            var otherNamespace = otherModule.BaseNamespace;
-
-            foreach (var type in moduleAssembly.GetTypes())
+            foreach (var type in module.Assembly.GetTypes())
             {
-                if (!type.Namespace?.StartsWith(module.BaseNamespace) == true)
+                if (type.Namespace is null || !type.Namespace.StartsWith(module.BaseNamespace, StringComparison.Ordinal))
                     continue;
 
                 foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static))
@@ -90,7 +86,7 @@ public sealed class ModuleBoundaryVerifier
         ModuleDescriptor targetModule,
         List<ModuleTypeReference> references)
     {
-        if (referencedType.Namespace?.StartsWith(targetModule.BaseNamespace) == true)
+        if (referencedType.Namespace?.StartsWith(targetModule.BaseNamespace, StringComparison.Ordinal) == true)
         {
             references.Add(new ModuleTypeReference(
                 targetModule.Name,

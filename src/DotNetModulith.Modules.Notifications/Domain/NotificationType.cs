@@ -6,5 +6,6 @@ public enum NotificationType
     Overdue = 2,
     ReservationAvailable = 3,
     FineIssued = 4,
-    System = 5
+    System = 5,
+    ReservationCreated = 6
 }

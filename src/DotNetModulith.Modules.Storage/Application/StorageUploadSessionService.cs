@@ -77,30 +77,30 @@ internal sealed class StorageUploadSessionService : IStorageUploadSessionService
         var session = await _dbContext.UploadSessions
             .AsTracking()
             .SingleOrDefaultAsync(x => x.Id == uploadId, ct)
-            ?? throw new BusinessException("upload session not found", ApiCodes.Common.NotFound, StatusCodes.Status404NotFound);
+            ?? throw new BusinessException("upload session not found", ApiCodes.Common.NotFound);
 
         if (session.OwnerUserId != ownerUserId)
-            throw new BusinessException("upload session does not belong to current user", ApiCodes.Common.Forbidden, StatusCodes.Status403Forbidden);
+            throw new BusinessException("upload session does not belong to current user", ApiCodes.Common.Forbidden);
 
         if (!string.Equals(session.Purpose, normalizedPurpose, StringComparison.OrdinalIgnoreCase))
-            throw new BusinessException("upload session purpose mismatch", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("upload session purpose mismatch", ApiCodes.Common.ValidationFailed);
 
         if (session.Status == UploadSessionStatus.Consumed)
-            throw new BusinessException("upload session has already been consumed", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("upload session has already been consumed", ApiCodes.Common.ValidationFailed);
 
         if (session.ExpiresAt < now)
         {
             session.MarkExpired(now);
             await _dbContext.SaveChangesAsync(ct);
-            throw new BusinessException("upload session has expired", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("upload session has expired", ApiCodes.Common.ValidationFailed);
         }
 
         var objectInfo = await _objectStorageService.GetObjectInfoAsync(session.ObjectKey, ct);
         if (objectInfo is null)
-            throw new BusinessException("uploaded object not found", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("uploaded object not found", ApiCodes.Common.ValidationFailed);
 
         if (objectInfo.Size <= 0)
-            throw new BusinessException("uploaded object is empty", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("uploaded object is empty", ApiCodes.Common.ValidationFailed);
 
         ValidateContentType(normalizedPurpose, objectInfo.ContentType);
 
@@ -120,13 +120,13 @@ internal sealed class StorageUploadSessionService : IStorageUploadSessionService
     private static void ValidatePurpose(string purpose)
     {
         if (!UploadPurposes.IsSupported(purpose))
-            throw new BusinessException("upload purpose is invalid", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("upload purpose is invalid", ApiCodes.Common.ValidationFailed);
     }
 
     private static void ValidateContentType(string purpose, string contentType)
     {
         if (!ImageContentTypes.Contains(contentType))
-            throw new BusinessException("content type is not allowed", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+            throw new BusinessException("content type is not allowed", ApiCodes.Common.ValidationFailed);
 
         if (string.Equals(purpose, UploadPurposes.BookCover, StringComparison.OrdinalIgnoreCase)
             || string.Equals(purpose, UploadPurposes.UserAvatar, StringComparison.OrdinalIgnoreCase))
@@ -134,7 +134,7 @@ internal sealed class StorageUploadSessionService : IStorageUploadSessionService
             return;
         }
 
-        throw new BusinessException("upload purpose is invalid", ApiCodes.Common.ValidationFailed, StatusCodes.Status400BadRequest);
+        throw new BusinessException("upload purpose is invalid", ApiCodes.Common.ValidationFailed);
     }
 
     private static string BuildPurposeObjectKey(string purpose, string fileName)

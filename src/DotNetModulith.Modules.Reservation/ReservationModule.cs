@@ -13,7 +13,12 @@ public sealed class ReservationModule : IModule
 
     public IReadOnlyList<string> Dependencies => ["Books", "Members"];
 
-    public IReadOnlyList<string> PublishedEvents => [nameof(ReservationAvailableIntegrationEvent), nameof(ReservationExpiredIntegrationEvent)];
+    public IReadOnlyList<string> PublishedEvents =>
+    [
+        nameof(ReservationCreatedIntegrationEvent),
+        nameof(ReservationAvailableIntegrationEvent),
+        nameof(ReservationExpiredIntegrationEvent)
+    ];
 
     public IReadOnlyList<string> SubscribedEvents => [nameof(BookReturnedIntegrationEvent)];
 

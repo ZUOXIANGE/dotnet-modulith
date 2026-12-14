@@ -1,4 +1,6 @@
 using DotNetModulith.Modules.Fines.Domain;
+using DotNetModulith.Abstractions.Exceptions;
+using DotNetModulith.Abstractions.Results;
 using FluentAssertions;
 using Xunit;
 
@@ -58,8 +60,8 @@ public class FineEntityTests
 
         var act = () => entity.Pay(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Only unpaid fines can be paid");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Fine.InvalidStatusForPay);
     }
 
     [Fact]
@@ -71,8 +73,8 @@ public class FineEntityTests
 
         var act = () => entity.Pay(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Only unpaid fines can be paid");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Fine.InvalidStatusForPay);
     }
 
     [Fact]
@@ -97,8 +99,8 @@ public class FineEntityTests
 
         var act = () => entity.Waive(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Only unpaid fines can be waived");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Fine.InvalidStatusForWaive);
     }
 
     [Fact]
@@ -110,7 +112,7 @@ public class FineEntityTests
 
         var act = () => entity.Waive(DateTimeOffset.UtcNow);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Only unpaid fines can be waived");
+        act.Should().Throw<BusinessException>()
+            .Where(e => e.Code == ApiCodes.Fine.InvalidStatusForWaive);
     }
 }

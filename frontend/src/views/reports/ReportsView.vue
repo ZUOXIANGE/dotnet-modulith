@@ -36,6 +36,28 @@
         <n-data-table :columns="popularColumns" :data="popularBooks" :loading="popularLoading" :bordered="false" />
       </n-card>
 
+      <n-card title="借阅趋势">
+        <n-space vertical :size="12">
+          <n-space align="center">
+            <n-date-picker
+              v-model:formatted-value="trendRange"
+              type="daterange"
+              value-format="yyyy-MM-dd"
+              :clearable="false"
+              @update:formatted-value="fetchDailyTrend"
+            />
+            <n-button type="primary" :loading="trendLoading" @click="fetchDailyTrend">查询</n-button>
+          </n-space>
+          <n-data-table
+            :columns="trendColumns"
+            :data="trendItems"
+            :loading="trendLoading"
+            :bordered="false"
+            size="small"
+          />
+        </n-space>
+      </n-card>
+
       <n-card title="逾期报告">
         <n-data-table :columns="overdueColumns" :data="overdueList" :loading="overdueLoading" :pagination="overduePagination" remote />
       </n-card>
@@ -76,6 +98,19 @@ interface OverdueReportItem {
   daysOverdue: number
 }
 
+interface DailyTrendItem {
+  date: string
+  borrowCount: number
+  returnCount: number
+}
+
+function defaultTrendRange(): [string, string] {
+  const to = new Date()
+  const from = new Date(to.getTime() - 13 * 24 * 60 * 60 * 1000)
+  const fmt = (d: Date) => d.toISOString().slice(0, 10)
+  return [fmt(from), fmt(to)]
+}
+
 const message = useMessage()
 
 const stats = ref<BorrowingStatistics | null>(null)
@@ -83,6 +118,9 @@ const popularBooks = ref<PopularBookItem[]>([])
 const popularLoading = ref(false)
 const overdueList = ref<OverdueReportItem[]>([])
 const overdueLoading = ref(false)
+const trendItems = ref<DailyTrendItem[]>([])
+const trendLoading = ref(false)
+const trendRange = ref<[string, string] | null>(defaultTrendRange())
 
 const overduePagination = reactive({
   page: 1,
@@ -124,6 +162,12 @@ const overdueColumns: DataTableColumns<OverdueReportItem> = [
   }
 ]
 
+const trendColumns: DataTableColumns<DailyTrendItem> = [
+  { title: '日期', key: 'date', width: 130 },
+  { title: '借出', key: 'borrowCount', width: 100, render(row) { return `${row.borrowCount} 次` } },
+  { title: '归还', key: 'returnCount', width: 100, render(row) { return `${row.returnCount} 次` } }
+]
+
 async function fetchStatistics() {
   const res = await api.get<BorrowingStatistics>('/reports/statistics')
   if (res.code === 200 && res.data) {
@@ -162,9 +206,30 @@ async function fetchOverdueReport() {
   }
 }
 
+async function fetchDailyTrend() {
+  const range = trendRange.value
+  if (!range || !range[0] || !range[1]) {
+    return
+  }
+
+  trendLoading.value = true
+  try {
+    const params = new URLSearchParams({ from: range[0], to: range[1] })
+    const res = await api.get<DailyTrendItem[]>(`/reports/daily-trend?${params.toString()}`)
+    if (res.code === 200 && res.data) {
+      trendItems.value = res.data
+    }
+  } catch {
+    message.error('获取借阅趋势失败')
+  } finally {
+    trendLoading.value = false
+  }
+}
+
 onMounted(() => {
   fetchStatistics()
   fetchPopularBooks()
   fetchOverdueReport()
+  fetchDailyTrend()
 })
 </script>

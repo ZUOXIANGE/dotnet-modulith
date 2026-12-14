@@ -16,7 +16,7 @@ public sealed class BorrowingEventSubscriber : ICapSubscribe
         _logger = logger;
     }
 
-    [CapSubscribe(nameof(BookBorrowedIntegrationEvent))]
+    [CapSubscribe(nameof(BookBorrowedIntegrationEvent), Group = "reports")]
     public async Task HandleBookBorrowedAsync(BookBorrowedIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogInformation(
@@ -26,7 +26,7 @@ public sealed class BorrowingEventSubscriber : ICapSubscribe
         await InvalidateReportCachesAsync(ct);
     }
 
-    [CapSubscribe(nameof(BookReturnedIntegrationEvent))]
+    [CapSubscribe(nameof(BookReturnedIntegrationEvent), Group = "reports")]
     public async Task HandleBookReturnedAsync(BookReturnedIntegrationEvent @event, CancellationToken ct)
     {
         _logger.LogInformation(

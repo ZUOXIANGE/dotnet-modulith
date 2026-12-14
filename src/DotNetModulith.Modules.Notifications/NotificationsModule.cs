@@ -20,6 +20,7 @@ public sealed class NotificationsModule : IModule
         nameof(BookBorrowedIntegrationEvent),
         nameof(BookReturnedIntegrationEvent),
         nameof(BookOverdueIntegrationEvent),
+        nameof(ReservationCreatedIntegrationEvent),
         nameof(ReservationAvailableIntegrationEvent),
         nameof(ReservationExpiredIntegrationEvent),
         nameof(FineCreatedIntegrationEvent),

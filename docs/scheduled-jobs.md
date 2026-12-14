@@ -1,96 +1,78 @@
 # 定时任务开发说明
 
-本文档说明如何在当前 `DotNetModulith` 项目中编写、注册、验证一个基于 `TickerQ` 的定时任务。
+本文档说明如何在 `DotNetModulith` 项目中编写、注册、验证一个基于 `TickerQ` 的定时任务。
 
-本项目的定时任务实现不是通过 `BackgroundService` 手工轮询，而是统一使用：
+本项目的定时任务不是通过 `BackgroundService` 手工轮询，而是统一使用：
 
 - `TickerQ` 负责任务调度与执行
-- `PostgreSQL` 中独立的 `tickerq` 数据库存储任务定义与执行记录
+- 独立的 `tickerqdb` 数据库存储任务定义与执行记录
 - `CAP` 负责跨模块集成事件发布
-- `OpenTelemetry` 负责任务执行链路和指标观测
+- `OpenTelemetry` 负责任务执行链路观测
 
 ## 1. 当前实现概览
 
-项目中已有一个完整示例：库存低库存扫描任务。
+项目中已有两个任务：
+
+| 任务 | 所属模块 | 默认 Cron（6 段含秒） | 说明 |
+|------|---------|----------------------|------|
+| `OverdueDetectionJob` | Borrowing | `0 */5 * * * *` | 扫描逾期借阅记录，标记逾期并发布 `BookOverdueIntegrationEvent` |
+| `ReservationExpiryJob` | Reservation | `0 */10 * * * *` | 扫描过期预约，标记过期并发布 `ReservationExpiredIntegrationEvent` |
 
 关键代码位置：
 
-- 任务实现：`../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertJob.cs`
-- 任务配置：`../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertOptions.cs`
-- `TickerQ` 宿主接入：`../src/DotNetModulith.JobHost/Program.cs`
-- `TickerQ` 调度库上下文：`../src/DotNetModulith.JobHost/Infrastructure/TickerQSchedulerDbContext.cs`
+- 任务实现：`src/DotNetModulith.Modules.Borrowing/Application/Jobs/OverdueDetectionJob.cs`
+- 任务实现：`src/DotNetModulith.Modules.Reservation/Application/Jobs/ReservationExpiryJob.cs`
+- 任务配置：`src/DotNetModulith.Modules.*/Application/Jobs/*Options.cs`
+- 调度注册：`src/DotNetModulith.JobHost/JobHostServiceCollectionExtensions.cs`
+- 调度库上下文：`src/DotNetModulith.JobHost/Infrastructure/TickerQSchedulerDbContext.cs`
 
-当前这条链路的职责分工是：
+职责分工：
 
-- `Job` 只负责“扫描 + 决策 + 发布事件”
-- 模块内部状态更新和事件发布放在同一个事务中
-- 后续通知、联动等逻辑交给其他模块通过事件订阅处理
+- `Job` 只负责「扫描 + 决策 + 发布事件」
+- 状态更新与事件发布放在同一个事务中
+- 后续通知、罚款等联动逻辑交给其他模块通过事件订阅处理
 
 ## 2. 什么时候适合写定时任务
 
-适合用定时任务的场景：
+适合：
 
 - 周期性扫描数据并触发业务动作
 - 定时补偿、超时关闭、过期清理
 - 周期性汇总、对账、刷新缓存
 - 需要持久化执行记录和失败重试的后台任务
 
-不建议使用定时任务的场景：
+不适合：
 
 - 一个 HTTP 请求内就应该同步完成的逻辑
 - 可以由领域事件立即驱动的逻辑
 - 需要高频短周期、且更适合消息队列消费的任务
 
-## 3. 项目中的定时任务架构
+## 3. 目录放在哪里
 
-当前项目采用“独立 `JobHost` 统一调度，业务模块提供任务实现”的方式。
-
-整体流程：
-
-1. 在业务模块中新增 `Job` 类
-2. 用 `[TickerFunction(...)]` 声明函数名和 Cron 表达式
-3. 通过构造函数注入模块仓储、`DbContext`、配置、日志等依赖
-4. 在任务内执行业务扫描
-5. 如需跨模块通知，通过 `CAP` 发布集成事件
-6. `TickerQ` 将任务定义和执行记录写入独立调度库
-7. 通过 `JobHost` 的 `/tickerq-dashboard` 查看执行情况
-
-## 4. 目录放在哪里
-
-推荐放在业务模块的 `Application/Jobs` 目录下。
-
-例如当前库存模块：
+放在业务模块的 `Application/Jobs` 目录下：
 
 ```text
-src/DotNetModulith.Modules.Inventory/
+src/DotNetModulith.Modules.Borrowing/
   Application/
     Jobs/
-      LowStockAlertJob.cs
-      LowStockAlertOptions.cs
+      OverdueDetectionJob.cs
+      OverdueDetectionOptions.cs
 ```
 
-这样做的原因：
+原因：
 
-- 任务属于应用层用例，不属于 `Api` 或 `JobHost` 的入口层
+- 任务属于应用层用例，不属于 `Api` 或 `JobHost` 入口层
 - 任务通常会编排仓储、事件发布、状态更新
 - 配置项和任务实现放在一起更容易维护
 
-## 5. 如何编写一个 Job
+## 4. 如何编写一个 Job
 
-### 5.1 创建任务类
+### 4.1 创建任务类
 
-任务类使用普通 `class` 即可，不需要继承基类。
+任务类使用普通 `class`，不需要继承基类。
 
-建议模式：
-
-- 使用显式构造函数注入依赖
-- 保持单一职责
-- 方法签名使用 `Task`
-- 最后一个参数带 `CancellationToken`
-
-参考当前实现：`../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertJob.cs`
-
-示例骨架：
+**重要（TickerQ 11 变更）**：`[TickerFunction]` 不再接受 cron 参数，
+Cron 表达式统一在 `JobHost` 通过 `options.SeedCronTickers(...)` 声明。
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -100,14 +82,21 @@ namespace DotNetModulith.Modules.Example.Application.Jobs;
 
 public sealed class ExampleJob
 {
+    /// <summary>
+    /// TickerQ 函数名，同时作为 SeedCronTickers 的默认键
+    /// </summary>
+    public const string FunctionName = "Example.Run";
+
+    /// <summary>
+    /// 默认调度表达式（6 段含秒）
+    /// </summary>
+    public const string DefaultCronExpression = "0 */10 * * * *";
+
     private readonly ILogger<ExampleJob> _logger;
 
-    public ExampleJob(ILogger<ExampleJob> logger)
-    {
-        _logger = logger;
-    }
+    public ExampleJob(ILogger<ExampleJob> logger) => _logger = logger;
 
-    [TickerFunction("Example.Run", cronExpression: "0 */10 * * * *")]
+    [TickerFunction(FunctionName)]
     public async Task ExecuteAsync(TickerFunctionContext context, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Example job started. TickerId: {TickerId}", context.Id);
@@ -117,72 +106,65 @@ public sealed class ExampleJob
 }
 ```
 
-### 5.2 使用 `[TickerFunction]` 声明调度信息
-
-当前项目通过特性声明任务函数名与 Cron。
-
-库存示例：
-
-```csharp
-[TickerFunction("Inventory.LowStockAlertScan", cronExpression: "*/5 * * * *")]
-public async Task ExecuteAsync(TickerFunctionContext context, CancellationToken cancellationToken)
-```
-
-建议：
-
-- `Function` 名称使用 `模块名.任务名`
-- 名称要稳定，避免频繁改名
-- Cron 规则优先配置化；如果暂时写死，至少在文档里说明
-
 命名建议：
 
-- `Inventory.LowStockAlertScan`
-- `Orders.TimeoutClose`
-- `Payments.Reconcile`
-- `Notifications.Cleanup`
+- 函数名使用 `模块名.任务名`，例如 `Borrowing.OverdueDetection`
+- 名称要稳定，避免频繁改名（TickerQ 会按名称做指纹对账）
 
-## 6. 如何注入依赖
+### 4.2 注册任务与配置
 
-任务类和普通应用服务一样，通过 DI 解析。
+在模块的 `*ServiceCollectionExtensions` 中注册：
 
-当前库存任务注入了：
+```csharp
+services.AddScoped<ExampleJob>();
+services.Configure<ExampleJobOptions>(configuration.GetSection(ExampleJobOptions.SectionName));
+```
 
-- `IStockRepository`
-- `InventoryDbContext`
-- `ICapPublisher`
-- `IOptions<LowStockAlertOptions>`
-- `ILogger<LowStockAlertJob>`
+### 4.3 在 JobHost 声明 Cron
 
-参考：`../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertJob.cs`
+在 `JobHostServiceCollectionExtensions.AddJobHostServices` 的 `AddTickerQ` 中：
 
-建议优先注入：
+```csharp
+options.SeedCronTickers((crons, serviceProvider) =>
+{
+    var config = serviceProvider.GetRequiredService<IConfiguration>();
 
-- 模块仓储接口
+    crons.Add(
+        OverdueDetectionJob.FunctionName,
+        config["Scheduling:OverdueDetectionCron"] ?? OverdueDetectionJob.DefaultCronExpression);
+
+    crons.Add(
+        ReservationExpiryJob.FunctionName,
+        config["Scheduling:ReservationExpiryCron"] ?? ReservationExpiryJob.DefaultCronExpression);
+});
+```
+
+表达式优先取配置，缺省时回落到模块内置默认值，避免缺少配置项导致启动失败。
+
+## 5. 如何注入依赖
+
+通过 DI 解析，优先注入：
+
+- 模块公开服务接口（如 `IBookService`）
 - 当前模块 `DbContext`
 - `IOptions<T>` 配置
 - `ILogger<T>`
-- 必要的事件发布器或外部客户端
+- `ICapPublisher`
 
 不建议：
 
 - 在任务里直接 `new` 依赖
 - 在任务里堆积过多跨模块调用
-- 在任务里写大量 Controller 风格的参数校验逻辑
+- 在任务里写 Controller 风格的参数校验逻辑
 
-## 7. 如何做配置
+## 6. 如何做配置
 
-任务相关配置应放在独立 `Options` 类中，并使用 `DataAnnotations` 校验。
-
-当前库存任务配置：
-
-- `../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertOptions.cs`
-
-示例：
+任务配置放在独立 `Options` 类中，使用 `DataAnnotations` 校验：
 
 ```csharp
-public sealed class ExampleJobOptions
+public sealed class OverdueDetectionOptions
 {
-    public const string SectionName = "ExampleJob";
+    public const string SectionName = "OverdueDetection";
 
     [Range(1, 1000)]
     public int BatchSize { get; set; } = 100;
@@ -191,66 +173,57 @@ public sealed class ExampleJobOptions
 
 建议：
 
-- 每个任务或任务族单独一个配置节
-- 使用 `ValidateDataAnnotations` 和 `ValidateOnStart`
-- 配置项只存“阈值、批次、开关”等业务参数
-- 连接串、调度库等基础设施配置仍由宿主统一管理
+- 每个任务单独一个配置节
+- 配置项只存「阈值、批次、开关」等业务参数
+- 连接串、调度库等基础设施配置由宿主统一管理
+- 不要在任务 Options 中放与该任务无关的参数
+  （例如罚款单价属于 `OverdueFine` 配置节，由 Fines 模块的订阅者使用）
 
-## 8. 如何处理数据库与事务
+## 7. 数据库与事务
 
-### 8.1 业务数据和调度数据分库
-
-本项目中：
+### 7.1 业务数据和调度数据分库
 
 - 业务表在 `modulithdb`
-- 调度表在 `tickerqdb`
+- 调度表在 `tickerqdb`（schema `ticker`）
 
-`TickerQ` 独立调度库上下文见：
+`MigrationService` 会同时迁移业务库与调度库。
 
-- `../src/DotNetModulith.JobHost/Infrastructure/TickerQSchedulerDbContext.cs`
+### 7.2 状态更新必须可落库
 
-宿主接入见：
-
-- `../src/DotNetModulith.JobHost/Program.cs`
-
-### 8.2 业务状态更新和事件发布要放在同一个事务中
-
-当前库存任务使用：
-
-- `CapTransactionScope.ExecuteAsync(...)`
-
-这样可以保证：
-
-- 低库存标记已落库
-- 集成事件已写入 CAP
-- 两者要么一起成功，要么一起失败
-
-参考：`../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertJob.cs`
-
-推荐模式：
+各模块 `DbContext` 默认使用 `QueryTrackingBehavior.NoTracking`。
+**任务中需要修改实体状态时，查询必须显式加 `AsTracking()`**，
+否则 `SaveChangesAsync` 不会持久化变更，会导致任务反复重复处理同一批数据。
 
 ```csharp
-await CapTransactionScope.ExecuteAsync(
-    dbContext,
-    capPublisher,
-    async ct =>
-    {
-        // 1. 更新业务实体状态
-        // 2. 保存业务数据
-        // 3. 发布集成事件
-    },
-    cancellationToken);
+var overdueRecords = await _dbContext.BorrowingRecords
+    .AsTracking()
+    .Where(x => x.Status == BorrowingStatus.Borrowed && x.DueDate < today)
+    .OrderBy(x => x.DueDate)
+    .Take(_options.BatchSize)
+    .ToListAsync(cancellationToken);
 ```
 
-## 9. 如何发布跨模块事件
+### 7.3 状态更新与事件发布同事务
 
-如果任务执行结果需要通知其他模块，不要直接从任务里调用其他模块内部服务，优先发布集成事件。
+```csharp
+foreach (var record in overdueRecords)
+{
+    record.MarkOverdue(today, DateTimeOffset.UtcNow);
 
-库存示例发布的是：
+    await _capPublisher.PublishAsync(
+        nameof(BookOverdueIntegrationEvent),
+        new BookOverdueIntegrationEvent(/* ... */),
+        cancellationToken: cancellationToken);
+}
 
-- `modulith.inventory.LowStockDetectedIntegrationEvent`
+await _dbContext.SaveChangesAsync(cancellationToken);
+```
 
-这样做的好处：
+## 8. 如何发布跨模块事件
+
+如果任务执行结果需要通知其他模块，不要直接调用其他模块内部服务，优先发布集成事件。
+
+好处：
 
 - 任务和下游模块解耦
 - 失败重试交给消息系统
@@ -258,120 +231,28 @@ await CapTransactionScope.ExecuteAsync(
 
 建议：
 
-- 任务只负责“发现事实”
+- 任务只负责「发现事实」
 - 后续动作通过事件订阅者处理
+- 订阅者必须幂等（CAP 会重试）
 
-## 10. 如何做可观测性
+## 9. 可观测性
 
-本项目中的任务实现已经接入：
-
-- `ActivitySource`
-- `Meter`
-- `Counter`
-- 结构化日志
-
-参考：`../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertJob.cs`
-
-建议至少打这些信号：
+任务执行链路通过 `ServiceDefaults` 统一接入 OpenTelemetry。
+建议至少记录：
 
 - 任务开始/结束
 - 匹配到的数据量
 - 实际处理的数据量
 - 失败异常
-- 关键业务标签，例如阈值、批次、任务名
+- 关键业务标签（阈值、批次、任务名）
 
-建议命名：
+## 10. 如何验证任务是否真正工作
 
-- Span 名：`Inventory.LowStockAlertScan`
-- Metric 名：`modulith.inventory.low_stock.scan_count`
-- Tag：`modulith.job_name`
+### 10.1 看 Dashboard
 
-## 11. 如何在宿主中启用 TickerQ
+访问 `{jobhost-base-url}/tickerq-dashboard`，可以看到已注册任务、执行状态与历史。
 
-当前项目在独立 `JobHost` 宿主中统一接入 `TickerQ`：
-
-- `../src/DotNetModulith.JobHost/Program.cs`
-
-关键点：
-
-- 从 `ConnectionStrings:tickerqdb` 获取调度库连接
-- 使用 `TickerQSchedulerDbContext`
-- 明确设置 schema 为 `ticker`
-- 在 `JobHost` 中启用 Dashboard
-
-当前 Dashboard 地址：
-
-- `{jobhost-base-url}/tickerq-dashboard`
-
-## 12. 新增一个定时任务的推荐步骤
-
-### 步骤 1：定义配置
-
-在模块中新增 `*Options`：
-
-- 配置节名称
-- 阈值/批次/开关
-- `DataAnnotations`
-
-### 步骤 2：实现 Job
-
-在 `Application/Jobs` 中新增 `*Job.cs`：
-
-- 用 `[TickerFunction]` 声明任务
-- 注入需要的仓储、配置、日志
-- 保持方法幂等
-
-### 步骤 3：如需跨模块联动，定义集成事件
-
-建议放在共享契约中，例如：
-
-- `src/DotNetModulith.Abstractions/Contracts/...`
-
-### 步骤 4：在订阅模块中新增事件处理器
-
-不要让 Job 直接依赖下游模块内部实现。
-
-### 步骤 5：补迁移或确认调度库迁移
-
-如果涉及 TickerQ 表结构演进，更新：
-
-- `TickerQSchedulerDbContext`
-- 对应迁移文件
-
-### 步骤 6：启动 Aspire 验证
-
-验证项：
-
-- `api` 资源 `Ready`
-- `jobhost` 资源 `Ready`
-- `/tickerq-dashboard` 可访问
-- `CronTickers` 中出现对应任务
-- `CronTickerOccurrences` 有执行记录
-- 业务表状态符合预期
-- 事件和通知链路正常
-
-## 13. 如何验证任务是否真正工作
-
-### 13.1 看 Dashboard
-
-访问：
-
-- `{jobhost-base-url}/tickerq-dashboard`
-
-可以看到：
-
-- 已注册任务
-- 执行状态
-- 执行历史
-
-### 13.2 查调度库
-
-可直接检查：
-
-- `ticker."CronTickers"`
-- `ticker."CronTickerOccurrences"`
-
-例如：
+### 10.2 查调度库
 
 ```sql
 select "Function", "Expression", "IsEnabled"
@@ -381,64 +262,31 @@ select count(*), max("ExecutionTime")
 from ticker."CronTickerOccurrences";
 ```
 
-### 13.3 查业务表
+### 10.3 查业务表
 
-例如库存任务会更新：
+确认状态确实被更新，例如逾期记录是否变为 `Overdue`、
+过期预约是否变为 `Expired`。若状态未变化，优先检查是否遗漏 `AsTracking()`。
 
-- `inventory.stocks.low_stock_alert_sent_at`
-- `inventory.stocks.last_alerted_available_quantity`
+### 10.4 查应用日志
 
-### 13.4 查应用日志
+搜索任务类名与集成事件名。
 
-可以搜索：
-
-- `TickerQ Job enqueued`
-- `TickerQ Job completed`
-- 任务类名
-- 集成事件名
-
-## 14. 编写定时任务时的约束与建议
+## 11. 编写定时任务时的约束与建议
 
 ### 建议遵循
 
 - 任务逻辑保持幂等
 - 使用配置而不是硬编码阈值
-- 通过仓储和应用层编排，不直接写杂乱 SQL
+- 通过公开接口和应用层编排，不直接写杂乱 SQL
 - 发布事件而不是直接跨模块调用
-- 始终写日志和指标
+- 始终写日志
+- 修改实体状态时显式 `AsTracking()`
 - 为关键任务补集成测试
 
 ### 尽量避免
 
 - 一个任务里写太多跨模块业务
 - 任务里直接发 HTTP 调用其他模块接口
-- 不带事务地“先更新状态、再发消息”
+- 不带事务地「先更新状态、再发消息」
 - 不做去重，导致重复通知
 - 将调度表混入业务数据库
-
-## 15. 现成示例可以参考什么
-
-建议直接参考以下文件：
-
-- `../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertJob.cs`
-- `../src/DotNetModulith.Modules.Inventory/Application/Jobs/LowStockAlertOptions.cs`
-- `../src/DotNetModulith.Modules.Notifications/Application/Subscribers/NotificationEventSubscriber.cs`
-- `../src/DotNetModulith.JobHost/Program.cs`
-- `../src/DotNetModulith.JobHost/Infrastructure/TickerQSchedulerDbContext.cs`
-
-## 16. 提交前建议检查
-
-新增或修改定时任务后，建议至少执行：
-
-```bash
-dotnet format
-dotnet build
-dotnet test
-```
-
-如果任务涉及调度注册和真实依赖，建议额外验证：
-
-- Aspire 下 `AppHost` 启动是否正常
-- `TickerQ Dashboard` 是否可访问
-- 任务是否写入 `CronTickers`
-- 任务执行后业务状态是否符合预期

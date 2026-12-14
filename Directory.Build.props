@@ -22,8 +22,8 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <NetAppVersion>net10.0</NetAppVersion>
-    <NetTestVersion>net10.0</NetTestVersion>
+    <NetAppVersion>net11.0</NetAppVersion>
+    <NetTestVersion>net11.0</NetTestVersion>
   </PropertyGroup>
 
   <PropertyGroup>

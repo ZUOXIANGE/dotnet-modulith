@@ -112,6 +112,7 @@ import { ref, reactive, onMounted, h } from 'vue'
 import { useMessage, useDialog, type FormInst, type FormRules, type DataTableColumns, NButton, NSpace } from 'naive-ui'
 import { api } from '@/utils/api'
 import { resolveCodeMessage } from '@/utils/apiCodes'
+import { presignedImageProps, usePresignedImageRefresh } from '@/utils/presignedImage'
 import { usePermission } from '@/composables/usePermission'
 import CoverUpload from '@/components/CoverUpload.vue'
 import DetailDrawer, { type DetailField } from '@/components/DetailDrawer.vue'
@@ -179,7 +180,7 @@ const columns: DataTableColumns<BookItem> = [
     width: 60,
     render(row) {
       return row.coverImageUrl
-        ? h('img', { src: row.coverImageUrl, style: { width: '40px', height: '56px', objectFit: 'cover', borderRadius: '3px' } })
+        ? h('img', presignedImageProps(row.coverImageUrl, { width: '40px', height: '56px', objectFit: 'cover', borderRadius: '3px' }))
         : h('div', { style: { width: '40px', height: '56px', background: 'var(--n-color-embedded)', borderRadius: '3px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--n-text-color-3)', fontSize: '18px' } }, '📷')
     }
   },
@@ -288,7 +289,7 @@ async function showDetail(row: BookItem) {
     if (res.code === 200 && res.data) {
       const d = res.data
       detailFields.value = [
-        { label: '封面', render: d.coverImageUrl ? h('img', { src: d.coverImageUrl, style: { width: '60px', height: '84px', objectFit: 'cover', borderRadius: '4px' } }) : undefined },
+        { label: '封面', render: d.coverImageUrl ? h('img', presignedImageProps(d.coverImageUrl, { width: '60px', height: '84px', objectFit: 'cover', borderRadius: '4px' })) : undefined },
         { label: 'ISBN', value: d.isbn },
         { label: '书名', value: d.title },
         { label: '作者', value: d.author },
@@ -447,5 +448,12 @@ function handleDelete(row: BookItem) {
 onMounted(() => {
   fetchCategories()
   fetchBooks()
+})
+
+// 预签名封面地址过期后重新拉取列表换取新地址
+usePresignedImageRefresh(() => {
+  if (!showDetailDrawer.value) {
+    fetchBooks()
+  }
 })
 </script>

@@ -9,7 +9,7 @@
     <ExtensionsVersion>11.0.1</ExtensionsVersion>
     <OpenTelemetryVersion>1.21.0</OpenTelemetryVersion>
     <MediatorVersion>3.0.2</MediatorVersion>
-    <ScalarVersion>3.5.0</ScalarVersion>
+    <ScalarVersion>3.5.2</ScalarVersion>
     <MapperlyVersion>4.3.1</MapperlyVersion>
     <TickerQVersion>11.6.0</TickerQVersion>
     <FusionCacheVersion>2.10.0</FusionCacheVersion>

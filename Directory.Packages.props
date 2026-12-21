@@ -3,7 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <PropertyGroup>
-    <CapVersion>10.1.0</CapVersion>
+    <CapVersion>10.1.1</CapVersion>
     <AspireVersion>17.0.2</AspireVersion>
     <EfCoreVersion>11.0.1</EfCoreVersion>
     <ExtensionsVersion>11.0.1</ExtensionsVersion>

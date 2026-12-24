@@ -11,7 +11,7 @@
     <MediatorVersion>3.0.2</MediatorVersion>
     <ScalarVersion>3.5.0</ScalarVersion>
     <MapperlyVersion>4.3.1</MapperlyVersion>
-    <TickerQVersion>11.6.0</TickerQVersion>
+    <TickerQVersion>11.6.1</TickerQVersion>
     <FusionCacheVersion>2.10.0</FusionCacheVersion>
   </PropertyGroup>
   <!-- 基础设施与缓存相关包版本 -->
